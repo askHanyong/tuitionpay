@@ -45,7 +45,7 @@ export async function loadClosedMonths(tutorId) {
 //   dateKeys: array (falsy entries ignored) or a function returning one (sync or
 //             async), only called when the tutor has at least one closed month.
 //   skip:     true for changes that touch no figure (practice student, etc.).
-export async function confirmClosedMonthChange({ tutorId, dateKeys, kind, skip = false }) {
+export async function confirmClosedMonthChange({ tutorId, dateKeys, kind, skip = false, paidOn }) {
   if (skip || !tutorId) return true;
   const closed = await loadClosedMonths(tutorId);
   if (!closed || closed.size === 0) return true;
@@ -63,7 +63,7 @@ export async function confirmClosedMonthChange({ tutorId, dateKeys, kind, skip =
     .filter((m) => closed.has(m))
     .sort();
   if (months.length === 0) return true;
-  return window.confirm(closedMonthMessage(kind, months));
+  return window.confirm(closedMonthMessage(kind, months, paidOn));
 }
 
 // ── Lookups used to work out which months a write touches (read-only) ────────

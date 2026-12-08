@@ -16,6 +16,9 @@ import { buildGoogleMapsUrl } from "../lib/maps";
 import { CLIENT_TYPE_LABEL } from "../lib/practitioner";
 import AppShell from "../components/AppShell";
 import { confirmClosedMonthChange, latestUnbilledLessonDate, studentOwedDates } from "../lib/closedMonths";
+import { usePaidDate } from "../hooks/usePaidDate";
+import { paidAtFromDay, paidDayOf } from "../lib/paidDate";
+import { closeoffRpc, prepareCloseoff } from "../lib/closeoff";
 import StatusBadge from "../components/StatusBadge";
 import ScheduleLessonsModal from "../components/ScheduleLessonsModal";
 import MessagePreviewModal from "../components/MessagePreviewModal";
@@ -28,6 +31,7 @@ export default function StudentProfile() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { showToast } = useToast();
+  const [askPaidDate, paidDateDialog] = usePaidDate();
   const { user } = useAuth();
   const isPractitioner = user?.user_metadata?.user_type === "practitioner";
   const terms = useTerms();
@@ -99,8 +103,10 @@ export default function StudentProfile() {
 
   const handleArchivePromptBillNow = async () => {
     if (!(await confirmClosedMonthChange({ tutorId: user.id, kind: "notice", skip: student.is_practice, dateKeys: () => latestUnbilledLessonDate(user.id, student.id) }))) return;
+    const prep = await prepareCloseoff({ tutorId: user.id, studentId: student.id, studentName: student.name });
+    if (!prep.ok) return;
     setArchiveLoading(true);
-    const { error } = await supabase.rpc("create_manual_closeout_cycle", { p_student_id: student.id });
+    const { error } = await closeoffRpc(student.id, prep.includeIds);
     if (error) { showToast(error.message, "error"); setArchiveLoading(false); return; }
     await executeArchive();
     setArchiveLoading(false);
@@ -383,13 +389,38 @@ export default function StudentProfile() {
     });
   };
 
+  // Changes the date a paid notice was received (moves it between months' cash figures).
+  const handleEditPaidDate = async (c) => {
+    const oldDay = paidDayOf(c.paid_at);
+    const newDay = await askPaidDate({
+      title: "Edit paid date",
+      subtitle: `${student.name} · ${formatSGD(Number(c.amount_due))}`,
+      defaultDay: oldDay,
+      confirmLabel: "Save date",
+    });
+    if (!newDay || newDay === oldDay) return;
+    if (!(await confirmClosedMonthChange({ tutorId: user.id, kind: "paid_date", skip: student.is_practice, dateKeys: [c.period_end, oldDay, newDay] }))) return;
+    const { error } = await supabase
+      .from("payment_cycles")
+      .update({ paid_at: paidAtFromDay(newDay) })
+      .eq("id", c.id)
+      .eq("tutor_id", user.id)
+      .eq("status", "paid");
+    if (error) {
+      showToast(error.message, "error");
+      return;
+    }
+    await load();
+    showToast("Paid date updated.");
+  };
+
   const handleBillNow = async () => {
     if (!(await confirmClosedMonthChange({ tutorId: user.id, kind: "notice", skip: student.is_practice, dateKeys: () => latestUnbilledLessonDate(user.id, student.id) }))) return;
+    const prep = await prepareCloseoff({ tutorId: user.id, studentId: student.id, studentName: student.name });
+    if (!prep.ok) return;
     setBillNowLoading(true);
     setBillNowError(null);
-    const { error } = await supabase.rpc("create_manual_closeout_cycle", {
-      p_student_id: student.id,
-    });
+    const { error } = await closeoffRpc(student.id, prep.includeIds);
     setBillNowLoading(false);
     if (error) {
       setBillNowError(error.message);
@@ -883,6 +914,14 @@ export default function StudentProfile() {
                 {c.paid_at && (
                   <p className="mt-0.5 text-xs text-gray-400">
                     Paid on {formatDate(c.paid_at)}
+                    {c.status === "paid" && (
+                      <>
+                        {" · "}
+                        <button type="button" onClick={() => handleEditPaidDate(c)} className="font-medium text-[#0f7a58] underline">
+                          Edit paid date
+                        </button>
+                      </>
+                    )}
                   </p>
                 )}
                 <div className="mt-2 flex flex-wrap gap-2">
@@ -992,6 +1031,8 @@ export default function StudentProfile() {
           onScheduled={load}
         />
       )}
+
+      {paidDateDialog}
 
       {preview && (
         <MessagePreviewModal

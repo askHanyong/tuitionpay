@@ -3,6 +3,7 @@
 // delete) and the two RPCs. It NEVER writes month_closes or closed_month_changes
 // directly: those tables are read-only for the browser.
 
+import { closeoffRpc } from "./closeoff";
 import { supabase } from "./supabase";
 import { lessonAmount } from "./paymentMode";
 import { deleteCalendarEvent, getValidAccessToken } from "./googleCalendar";
@@ -43,11 +44,12 @@ export function clearDraft(tutorId, monthStr) {
 }
 
 // ── Checklist actions ────────────────────────────────────────────────────────
-export async function markNoticePaid(tutorId, cycleId) {
+// paidAt: ISO timestamp of the day the money arrived (defaults to now).
+export async function markNoticePaid(tutorId, cycleId, paidAt = new Date().toISOString()) {
   must(
     await supabase
       .from("payment_cycles")
-      .update({ status: "paid", paid_at: new Date().toISOString() })
+      .update({ status: "paid", paid_at: paidAt })
       .eq("id", cycleId)
       .eq("tutor_id", tutorId),
   );
@@ -126,8 +128,9 @@ export async function fetchUnbilledLessons(tutorId, studentId) {
 export const sumLessons = (lessons, student) =>
   lessons.reduce((t, l) => t + lessonAmount(l, student), 0);
 
-export async function billStudentNow(studentId) {
-  must(await supabase.rpc("create_manual_closeout_cycle", { p_student_id: studentId }));
+// includeIds: not-done lessons the tutor chose to mark done and include.
+export async function billStudentNow(studentId, includeIds = []) {
+  must(await closeoffRpc(studentId, includeIds));
 }
 
 // ── Close / reopen: the only way month_closes is written ─────────────────────
