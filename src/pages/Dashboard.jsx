@@ -34,6 +34,9 @@ import Onboarding from "../components/Onboarding";
 import GettingStartedChecklist from "../components/GettingStartedChecklist";
 import { buildOwedRows, isAgencyCollected, owedInvariantHolds, sumOwed } from "../lib/owed";
 import ReminderSheet from "../components/ReminderSheet";
+import { usePaidDate } from "../hooks/usePaidDate";
+import { paidAtFromDay, paidDateLabel } from "../lib/paidDate";
+import { closeoffRpc, prepareCloseoff } from "../lib/closeoff";
 import { describeReminded, loadReminders, logReminders, undoTodayReminders } from "../lib/reminders";
 import { sgtDateKey } from "../utils/sgt";
 import TodayBriefing from "../components/TodayBriefing";
@@ -185,6 +188,7 @@ export default function Dashboard() {
   const { user } = useAuth();
   const navigate = useNavigate();
   const { showToast } = useToast();
+  const [askPaidDate, paidDateDialog] = usePaidDate();
   const terms = useTerms();
   const isPractitioner = user?.user_metadata?.user_type === "practitioner";
   const [students, setStudents] = useState([]);
@@ -1127,10 +1131,16 @@ export default function Dashboard() {
   const payeeNameOf = (student) => payees.find((p) => p.id === student?.payee_id)?.name ?? null;
 
   const handleCollectPayment = async (cycleId) => {
-    if (!(await confirmClosedMonthChange({ tutorId: user.id, kind: "paid", dateKeys: [unpaidCycles.find((c) => c.id === cycleId)?.period_end] }))) return;
+    const toPay = moneyRecapCycles.find((c) => c.id === cycleId);
+    const paidDay = await askPaidDate({
+      subtitle: toPay ? `${toPay.students?.name ?? ""} · ${formatSGD(Number(toPay.amount_due))}` : undefined,
+    });
+    if (!paidDay) return;
+    const paidAt = paidAtFromDay(paidDay);
+    if (!(await confirmClosedMonthChange({ tutorId: user.id, kind: "paid", paidOn: paidDateLabel(paidDay), dateKeys: [unpaidCycles.find((c) => c.id === cycleId)?.period_end, paidDay] }))) return;
     const { error } = await supabase
       .from("payment_cycles")
-      .update({ status: "paid", paid_at: new Date().toISOString() })
+      .update({ status: "paid", paid_at: paidAt })
       .eq("id", cycleId)
       .eq("tutor_id", user.id);
     if (error) {
@@ -1140,7 +1150,7 @@ export default function Dashboard() {
     setPaymentCycles((prev) =>
       prev.map((c) =>
         c.id === cycleId
-          ? { ...c, status: "paid", paid_at: new Date().toISOString() }
+          ? { ...c, status: "paid", paid_at: paidAt }
           : c,
       ),
     );
@@ -1186,9 +1196,9 @@ export default function Dashboard() {
 
   const handleBillNowMidCycle = async (student) => {
     if (!(await confirmClosedMonthChange({ tutorId: user.id, kind: "notice", dateKeys: () => latestUnbilledLessonDate(user.id, student.id) }))) return;
-    const { error } = await supabase.rpc("create_manual_closeout_cycle", {
-      p_student_id: student.id,
-    });
+    const prep = await prepareCloseoff({ tutorId: user.id, studentId: student.id, studentName: student.name });
+    if (!prep.ok) return;
+    const { error } = await closeoffRpc(student.id, prep.includeIds);
     if (error) {
       showToast(error.message, "error");
       return;
@@ -1214,9 +1224,9 @@ export default function Dashboard() {
 
   const handleBillNowStalled = async (student) => {
     if (!(await confirmClosedMonthChange({ tutorId: user.id, kind: "notice", dateKeys: () => latestUnbilledLessonDate(user.id, student.id) }))) return;
-    const { error } = await supabase.rpc("create_manual_closeout_cycle", {
-      p_student_id: student.id,
-    });
+    const prep = await prepareCloseoff({ tutorId: user.id, studentId: student.id, studentName: student.name });
+    if (!prep.ok) return;
+    const { error } = await closeoffRpc(student.id, prep.includeIds);
     if (error) {
       showToast(error.message, "error");
       return;
@@ -2275,6 +2285,8 @@ export default function Dashboard() {
           onUndoReminder={handleUndoReminder}
         />
       )}
+
+      {paidDateDialog}
 
       {reminderSheet && !isPractitioner && (
         <ReminderSheet

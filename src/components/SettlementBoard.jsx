@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "../lib/supabase";
 import { confirmClosedMonthChange, periodEndsOf } from "../lib/closedMonths";
+import { usePaidDate } from "../hooks/usePaidDate";
+import { paidAtFromDay, paidDateLabel } from "../lib/paidDate";
 import { useAuth } from "../contexts/AuthContext";
 import { useToast } from "../contexts/ToastContext";
 import { formatSGD } from "../lib/paymentNotice";
@@ -26,6 +28,7 @@ function Pill({ tone, children }) {
 export default function SettlementBoard({ payees, monthStr, onMonthChange, onOpenPayee, refreshKey = 0 }) {
   const { user } = useAuth();
   const { showToast } = useToast();
+  const [askPaidDate, paidDateDialog] = usePaidDate();
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -205,11 +208,13 @@ export default function SettlementBoard({ payees, monthStr, onMonthChange, onOpe
   }, [data, activePayees, monthStr]);
 
   const markPayerPaid = async (card) => {
-    if (!(await confirmClosedMonthChange({ tutorId: user.id, kind: "paid", dateKeys: () => periodEndsOf(user.id, card.pendingIds) }))) return;
+    const paidDay = await askPaidDate({ subtitle: card.payer });
+    if (!paidDay) return;
+    if (!(await confirmClosedMonthChange({ tutorId: user.id, kind: "paid", paidOn: paidDateLabel(paidDay), dateKeys: async () => [...(await periodEndsOf(user.id, card.pendingIds)), paidDay] }))) return;
     setBusy(true);
     const { error: err } = await supabase
       .from("payment_cycles")
-      .update({ status: "paid", paid_at: new Date().toISOString() })
+      .update({ status: "paid", paid_at: paidAtFromDay(paidDay) })
       .in("id", card.pendingIds)
       .eq("tutor_id", user.id);
     setBusy(false);
@@ -375,6 +380,7 @@ export default function SettlementBoard({ payees, monthStr, onMonthChange, onOpe
           </button>
         </div>
       )}
+      {paidDateDialog}
     </section>
   );
 }

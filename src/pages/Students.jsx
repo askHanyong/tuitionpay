@@ -7,6 +7,7 @@ import { useToast } from "../contexts/ToastContext";
 import { useTerms } from "../contexts/TerminologyContext";
 import AppShell from "../components/AppShell";
 import { confirmClosedMonthChange, latestUnbilledLessonDate, studentOwedDates } from "../lib/closedMonths";
+import { closeoffRpc, prepareCloseoff } from "../lib/closeoff";
 import ScheduleLessonsModal from "../components/ScheduleLessonsModal";
 import { formatDate } from "../utils/dateFormat";
 import { formatSGD } from "../lib/paymentNotice";
@@ -815,10 +816,10 @@ export default function Students() {
     if (!archiveDeletePrompt) return;
     const { student, action } = archiveDeletePrompt;
     if (!(await confirmClosedMonthChange({ tutorId: user.id, kind: "notice", skip: student.is_practice, dateKeys: () => latestUnbilledLessonDate(user.id, student.id) }))) return;
+    const prep = await prepareCloseoff({ tutorId: user.id, studentId: student.id, studentName: student.name });
+    if (!prep.ok) return;
     setArchiveDeleteLoading(true);
-    const { error } = await supabase.rpc("create_manual_closeout_cycle", {
-      p_student_id: student.id,
-    });
+    const { error } = await closeoffRpc(student.id, prep.includeIds);
     if (error) {
       showToast(error.message, "error");
       setArchiveDeleteLoading(false);

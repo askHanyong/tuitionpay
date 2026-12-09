@@ -11,6 +11,8 @@ import { formatLessonTime } from "../lib/date";
 import { formatDateFull, formatMonth } from "../utils/dateFormat";
 import AppShell from "../components/AppShell";
 import { confirmClosedMonthChange, lessonChangeDates, lessonToggleDates, periodEndsOf } from "../lib/closedMonths";
+import { usePaidDate } from "../hooks/usePaidDate";
+import { paidAtFromDay, paidDateLabel } from "../lib/paidDate";
 import { useTerms } from "../contexts/TerminologyContext";
 import LessonDetailModal from "../components/LessonDetailModal";
 import PracticeBadge from "../components/PracticeBadge";
@@ -79,6 +81,7 @@ export default function Calendar() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const terms = useTerms();
+  const [askPaidDate, paidDateDialog] = usePaidDate();
   const [monthDate, setMonthDate] = useState(startOfMonth(new Date()));
   const [lessons, setLessons] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -357,11 +360,13 @@ export default function Calendar() {
   };
 
   const handleMarkPaid = async (cycleId) => {
-    if (!(await confirmClosedMonthChange({ tutorId: user.id, kind: "paid", skip: detailLesson?.students?.is_practice, dateKeys: () => periodEndsOf(user.id, [cycleId]) }))) return;
+    const paidDay = await askPaidDate({ subtitle: detailLesson?.students?.name });
+    if (!paidDay) return;
+    if (!(await confirmClosedMonthChange({ tutorId: user.id, kind: "paid", paidOn: paidDateLabel(paidDay), skip: detailLesson?.students?.is_practice, dateKeys: async () => [...(await periodEndsOf(user.id, [cycleId])), paidDay] }))) return;
     setDetailLesson(null);
     const { error } = await supabase
       .from("payment_cycles")
-      .update({ status: "paid", paid_at: new Date().toISOString() })
+      .update({ status: "paid", paid_at: paidAtFromDay(paidDay) })
       .eq("id", cycleId)
       .eq("tutor_id", user.id);
     if (error) {
@@ -631,6 +636,7 @@ export default function Calendar() {
           </div>
         );
       })()}
+      {paidDateDialog}
     </AppShell>
   );
 }

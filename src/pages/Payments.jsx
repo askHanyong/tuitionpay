@@ -22,11 +22,14 @@ import {
 import StatusBadge from "../components/StatusBadge";
 import AppShell from "../components/AppShell";
 import { confirmClosedMonthChange } from "../lib/closedMonths";
+import { usePaidDate } from "../hooks/usePaidDate";
+import { paidAtFromDay, paidDateLabel, paidDayOf } from "../lib/paidDate";
 import MessagePreviewModal from "../components/MessagePreviewModal";
 
 export default function Payments() {
   const { user } = useAuth();
   const { showToast } = useToast();
+  const [askPaidDate, paidDateDialog] = usePaidDate();
   const terms = useTerms();
   const isPractitioner = user?.user_metadata?.user_type === "practitioner";
   const [cycles, setCycles] = useState([]);
@@ -348,11 +351,16 @@ export default function Payments() {
   }, []);
 
   const handleMarkPaid = async (id) => {
-    if (!(await confirmClosedMonthChange({ tutorId: user.id, kind: "paid", dateKeys: [cycles.find((c) => c.id === id)?.period_end] }))) return;
+    const target = cycles.find((c) => c.id === id);
+    const paidDay = await askPaidDate({
+      subtitle: target ? `${target.students?.name ?? ""} · ${formatSGD(Number(target.amount_due))}` : undefined,
+    });
+    if (!paidDay) return;
+    if (!(await confirmClosedMonthChange({ tutorId: user.id, kind: "paid", paidOn: paidDateLabel(paidDay), dateKeys: [target?.period_end, paidDay] }))) return;
     setError(null);
     const { error } = await supabase
       .from("payment_cycles")
-      .update({ status: "paid", paid_at: new Date().toISOString() })
+      .update({ status: "paid", paid_at: paidAtFromDay(paidDay) })
       .eq("id", id)
       .eq("tutor_id", user.id);
     if (error) {
@@ -362,6 +370,31 @@ export default function Payments() {
     }
     await load();
     showToast("Marked as paid.");
+  };
+
+  // Changes the date a paid notice was received (moves it between months' cash figures).
+  const handleEditPaidDate = async (c) => {
+    const oldDay = paidDayOf(c.paid_at);
+    const newDay = await askPaidDate({
+      title: "Edit paid date",
+      subtitle: `${c.students?.name ?? ""} · ${formatSGD(Number(c.amount_due))}`,
+      defaultDay: oldDay,
+      confirmLabel: "Save date",
+    });
+    if (!newDay || newDay === oldDay) return;
+    if (!(await confirmClosedMonthChange({ tutorId: user.id, kind: "paid_date", dateKeys: [c.period_end, oldDay, newDay] }))) return;
+    const { error } = await supabase
+      .from("payment_cycles")
+      .update({ paid_at: paidAtFromDay(newDay) })
+      .eq("id", c.id)
+      .eq("tutor_id", user.id)
+      .eq("status", "paid");
+    if (error) {
+      showToast(error.message, "error");
+      return;
+    }
+    await load();
+    showToast("Paid date updated.");
   };
 
   const handleRequestPayment = (cycle) => {
@@ -837,6 +870,14 @@ export default function Payments() {
                     {formatDate(c.period_start)} – {formatDate(c.period_end)} ·{" "}
                     {formatSGD(c.amount_due)}
                   </p>
+                  {c.status === "paid" && c.paid_at && !isPractitioner && (
+                    <p className="mt-1 text-xs text-gray-500">
+                      Paid {formatDate(c.paid_at)} ·{" "}
+                      <button type="button" onClick={() => handleEditPaidDate(c)} className="font-medium text-[#0f7a58] underline">
+                        Edit paid date
+                      </button>
+                    </p>
+                  )}
                   {c.status === "paid" && (
                     <button
                       onClick={() => handleSendReceipt(c)}
@@ -888,6 +929,15 @@ export default function Payments() {
                         </div>
                       </td>
                       <td className="px-4 py-3 text-right">
+                        {c.status === "paid" && c.paid_at && !isPractitioner && (
+                          <button
+                            onClick={() => handleEditPaidDate(c)}
+                            className="mr-4 text-xs font-medium text-[#0f7a58] underline"
+                            title={`Paid ${formatDate(c.paid_at)}`}
+                          >
+                            Paid {formatDate(c.paid_at)} · Edit
+                          </button>
+                        )}
                         {c.status === "paid" && (
                           <button
                             onClick={() => handleSendReceipt(c)}
@@ -905,6 +955,8 @@ export default function Payments() {
           </>
         )}
       </section>
+
+      {paidDateDialog}
 
       {!isPractitioner && (
         <div className="mt-6 text-center">

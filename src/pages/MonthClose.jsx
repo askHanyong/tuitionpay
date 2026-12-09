@@ -9,6 +9,9 @@ import { useAuth } from "../contexts/AuthContext";
 import { useToast } from "../contexts/ToastContext";
 import { formatSGD } from "../lib/paymentNotice";
 import { clearClosedMonthsCache, confirmClosedMonthChange } from "../lib/closedMonths";
+import { usePaidDate } from "../hooks/usePaidDate";
+import { paidAtFromDay, paidDateLabel } from "../lib/paidDate";
+import { prepareCloseoff } from "../lib/closeoff";
 import { loadMonthCloseData } from "../lib/monthCloseData";
 import {
   AFTER_SAVE_MISMATCH_MESSAGE,
@@ -24,6 +27,7 @@ import {
   compareSnapshotToLive,
   dayLabel,
   findEarlierUnclosedMonth,
+  findNoticeMismatches,
   isMonthStr,
   lessonToggleDates,
   mapCloseError,
@@ -197,6 +201,7 @@ function WhoEarnsWhat({ snap, monthStr }) {
 export default function MonthClose() {
   const { user } = useAuth();
   const { showToast } = useToast();
+  const [askPaidDate, paidDateDialog] = usePaidDate();
   const tutorId = user?.id;
   const isPractitioner = user?.user_metadata?.user_type === "practitioner";
   const [searchParams, setSearchParams] = useSearchParams();
@@ -451,8 +456,10 @@ export default function MonthClose() {
 
   const onMarkPaid = (it) =>
     runAction(async () => {
-      if (!(await confirmClosedMonthChange({ tutorId, kind: "paid", dateKeys: [it.origin_month] }))) return false;
-      await markNoticePaid(tutorId, it.ref_id);
+      const paidDay = await askPaidDate({ subtitle: it.student });
+      if (!paidDay) return false;
+      if (!(await confirmClosedMonthChange({ tutorId, kind: "paid", paidOn: paidDateLabel(paidDay), dateKeys: [it.origin_month, paidDay] }))) return false;
+      await markNoticePaid(tutorId, it.ref_id, paidAtFromDay(paidDay));
       showToast("Marked as paid.");
     });
 
@@ -488,7 +495,9 @@ export default function MonthClose() {
         (afterMonth > 0 ? ` ${afterMonth} of them ${afterMonth === 1 ? "is" : "are"} dated after ${mName}.` : "");
       if (!window.confirm(text)) return false;
       if (!(await confirmClosedMonthChange({ tutorId, kind: "notice", dateKeys: [unbilled.map((l) => l.lesson_date).sort().pop()] }))) return false;
-      await billStudentNow(student.id);
+      const prep = await prepareCloseoff({ tutorId, studentId: student.id, studentName: student.name });
+      if (!prep.ok) return false;
+      await billStudentNow(student.id, prep.includeIds);
       showToast("Billed. A payment notice was created.");
     });
 
@@ -762,6 +771,27 @@ export default function MonthClose() {
                 </section>
               )
             ) : (
+              <>
+              {(() => {
+                const warnings = findNoticeMismatches({
+                  monthStr,
+                  students: data.students,
+                  lessons: data.lessons,
+                  cycles: data.cycles,
+                });
+                if (warnings.length === 0) return null;
+                return (
+                  <section role="alert" className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+                    <h2 className="font-semibold">Check these notices before you close</h2>
+                    <ul className="mt-2 list-disc space-y-1 pl-5">
+                      {warnings.map((w) => (
+                        <li key={w.key}>{w.text}</li>
+                      ))}
+                    </ul>
+                    <p className="mt-2 text-xs text-amber-800">This is a warning only. You can still close the month.</p>
+                  </section>
+                );
+              })()}
               <MonthCloseChecklist
                 snap={liveSnap}
                 items={items}
@@ -779,6 +809,7 @@ export default function MonthClose() {
                 onWriteOff={onWriteOff}
                 onBillNow={onBillNow}
               />
+              </>
             )}
 
             {isReopened && closeRow.snapshot?.totals && (
@@ -830,6 +861,7 @@ export default function MonthClose() {
           onConfirm={handleReopen}
         />
       )}
+      {paidDateDialog}
     </AppShell>
   );
 }

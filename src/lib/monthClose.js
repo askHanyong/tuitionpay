@@ -704,12 +704,16 @@ const joinNames = (list) =>
       : `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`;
 
 // The exact copy from spec 4.7. `months` are the closed "YYYY-MM" the change touches.
-export function closedMonthMessage(kind, months) {
+// `paidOn` ("25 Nov") is the paid date the tutor picked, for kind "paid".
+export function closedMonthMessage(kind, months, paidOn) {
   const labels = months.map(monthLabel);
   const heading = `${joinNames(labels)} ${months.length === 1 ? "is" : "are"} closed.`;
   const names = joinNames(months.map(monthName));
   if (kind === "paid") {
-    return `${heading}\n\nThis payment counts as collected today. What you earned in ${names} doesn't change. It will be logged.\n\nRecord payment?`;
+    return `${heading}\n\nThis payment counts as collected ${paidOn ? `on ${paidOn}` : "today"}. What you earned in ${names} doesn't change. It will be logged.\n\nRecord payment?`;
+  }
+  if (kind === "paid_date") {
+    return `${heading}\n\nChanging a paid date changes the cash collected in the month it moves from or to. What you earned in ${names} doesn't change. It will be logged.\n\nChange the paid date?`;
   }
   if (kind === "notice") {
     return `${heading}\n\nThis changes a payment notice from a closed month. What you earned in ${names} doesn't change. It will be logged.\n\nContinue?`;
@@ -833,3 +837,50 @@ export function classifyChanges(rows, closedAt, monthStr) {
 // Marking a lesson done / not done: the figures move only if it counts afterwards / before.
 export const lessonToggleDates = (lesson, completed) =>
   lesson ? lessonChangeDates(lesson, { ...lesson, is_completed: completed }) : [];
+
+// ── Notice checks (Lumina cash statement, Phase 0a) ──────────────────────────
+// Read-only warnings for the open month; they never block closing.
+//  - "mismatch": a notice (period_end in the month) whose amount_due differs from
+//    the total of the lessons attached to it.
+//  - "unattached": a completed lesson on no notice, dated inside the period of a
+//    close-off notice for the same student (possible double billing).
+export function findNoticeMismatches({ monthStr, students, lessons, cycles }) {
+  const real = new Map(students.filter((s) => !s.is_practice).map((s) => [s.id, s]));
+  const byCycle = new Map();
+  for (const l of lessons) {
+    if (!l.payment_cycle_id || !real.has(l.student_id)) continue;
+    if (!byCycle.has(l.payment_cycle_id)) byCycle.set(l.payment_cycle_id, []);
+    byCycle.get(l.payment_cycle_id).push(l);
+  }
+  const out = [];
+  for (const c of cycles) {
+    const s = real.get(c.student_id);
+    if (!s || monthOf(c.period_end) !== monthStr) continue;
+    const total = (byCycle.get(c.id) ?? []).reduce((t, l) => t + cents(lessonAmount(l, s)), 0);
+    const amount = cents(c.amount_due);
+    if (Math.abs(amount - total) > 1) {
+      out.push({
+        kind: "mismatch",
+        key: `mismatch:${c.id}`,
+        student: s.name,
+        text: `${s.name} · notice ${dayLabel(c.period_start, `${monthStr}-01`)} to ${dayLabel(c.period_end, `${monthStr}-01`)} is ${formatSGD(amount / 100)} but its lessons add up to ${formatSGD(total / 100)}`,
+      });
+    }
+  }
+  const manual = cycles.filter((c) => c.is_manual_closeout && real.has(c.student_id));
+  for (const l of lessons) {
+    if (!l.is_completed || l.payment_cycle_id || !real.has(l.student_id)) continue;
+    const notice = manual.find(
+      (c) => c.student_id === l.student_id && l.lesson_date >= c.period_start && l.lesson_date <= c.period_end,
+    );
+    if (!notice || monthOf(l.lesson_date) !== monthStr) continue;
+    const s = real.get(l.student_id);
+    out.push({
+      kind: "unattached",
+      key: `unattached:${l.id}`,
+      student: s.name,
+      text: `${s.name} · the lesson on ${dayLabel(l.lesson_date, `${monthStr}-01`)} is on no notice, but sits inside a notice that covers ${dayLabel(notice.period_start, `${monthStr}-01`)} to ${dayLabel(notice.period_end, `${monthStr}-01`)}. It may be billed twice.`,
+    });
+  }
+  return out.sort((a, b) => a.student.localeCompare(b.student) || a.text.localeCompare(b.text));
+}
