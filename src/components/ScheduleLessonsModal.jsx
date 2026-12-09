@@ -1,3 +1,4 @@
+import { confirmDeleteOnSettledNotice } from "../lib/lessonDelete";
 import { useEffect, useState } from "react";
 import { supabase } from "../lib/supabase";
 import { completedLessonDates, confirmClosedMonthChange } from "../lib/closedMonths";
@@ -289,6 +290,7 @@ export default function ScheduleLessonsModal({
         }
       }
       if (toDelete.length && !(await confirmClosedMonthChange({ tutorId: user.id, kind: "lesson", dateKeys: () => completedLessonDates(user.id, toDelete) }))) return;
+      if (toDelete.length && !(await confirmDeleteOnSettledNotice({ tutorId: user.id, lessonIds: toDelete }))) return;
       if (toDelete.length) {
         const { error } = await supabase
           .from("lessons")

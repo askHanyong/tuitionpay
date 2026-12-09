@@ -1,3 +1,4 @@
+import { confirmDeleteOnSettledNotice } from "../lib/lessonDelete";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import AppShell from "../components/AppShell";
@@ -450,6 +451,7 @@ export default function MonthClose() {
       if (!window.confirm(`Delete this lesson on ${dayLabel(it.date, monthStr)}? It won't be counted or billed.`)) {
         return false;
       }
+      if (!(await confirmDeleteOnSettledNotice({ tutorId, lessonIds: [it.ref_id] }))) return false;
       await deleteLessonWithCalendar(tutorId, it.ref_id);
       showToast("Lesson deleted.");
     });

@@ -1,3 +1,4 @@
+import { confirmDeleteOnSettledNotice } from "../lib/lessonDelete";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link, useLocation } from "react-router-dom";
@@ -1155,6 +1156,7 @@ export default function Lessons() {
     const id = deleteTarget;
     if (!id) return;
     if (!(await confirmClosedMonthChange({ tutorId: user.id, kind: "lesson", dateKeys: lessonChangeDates(lessons.find((l) => l.id === id), null) }))) return;
+    if (!(await confirmDeleteOnSettledNotice({ tutorId: user.id, lessonIds: [id] }))) return;
     setDeleting(true);
     setError(null);
     await deleteLessonFromGoogleCalendar(lessons.find((l) => l.id === id));

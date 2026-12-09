@@ -1,3 +1,4 @@
+import { confirmDeleteOnSettledNotice } from "../lib/lessonDelete";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { supabase } from "../lib/supabase";
@@ -318,6 +319,7 @@ export default function Calendar() {
   const confirmDeleteLesson = async () => {
     if (!deleteTarget) return;
     if (!(await confirmClosedMonthChange({ tutorId: user.id, kind: "lesson", dateKeys: lessonChangeDates(deleteTarget, null) }))) return;
+    if (!(await confirmDeleteOnSettledNotice({ tutorId: user.id, lessonIds: [deleteTarget.id] }))) return;
     setDeleting(true);
     await deleteFromGoogleCalendar(deleteTarget);
     await supabase
@@ -332,6 +334,7 @@ export default function Calendar() {
 
   const handleDeleteLessonFromModal = async (lessonId) => {
     if (!(await confirmClosedMonthChange({ tutorId: user.id, kind: "lesson", dateKeys: lessonChangeDates(lessons.find((l) => l.id === lessonId), null) }))) return;
+    if (!(await confirmDeleteOnSettledNotice({ tutorId: user.id, lessonIds: [lessonId] }))) return;
     await deleteFromGoogleCalendar(lessons.find((l) => l.id === lessonId));
     const { error } = await supabase
       .from("lessons")
