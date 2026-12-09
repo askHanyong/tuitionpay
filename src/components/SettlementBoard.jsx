@@ -7,7 +7,7 @@ import { useAuth } from "../contexts/AuthContext";
 import { useToast } from "../contexts/ToastContext";
 import { formatSGD } from "../lib/paymentNotice";
 import { excludePractice } from "../lib/practice";
-import { buildStatement, monthLabelFromStr, monthRange } from "../lib/statement";
+import { buildReceivedStatement, buildStatement, monthLabelFromStr, monthRange } from "../lib/statement";
 
 const PILL = {
   green: "bg-green-100 text-green-800",
@@ -37,7 +37,7 @@ export default function SettlementBoard({ payees, monthStr, onMonthChange, onOpe
 
   const load = useCallback(async () => {
     if (!user || activePayees.length === 0) {
-      setData({ students: [], lessons: [], cycles: [], items: [], records: [] });
+      setData({ students: [], lessons: [], cycles: [], items: [], records: [], claimedLines: [] });
       return;
     }
     const { end } = monthRange(monthStr);
@@ -77,7 +77,7 @@ export default function SettlementBoard({ payees, monthStr, onMonthChange, onOpe
       if (cycleIds.length) {
         const { data: cyc, error: cErr } = await supabase
           .from("payment_cycles")
-          .select("id, status, student_id")
+          .select("id, status, student_id, paid_at")
           .eq("tutor_id", user.id)
           .in("id", cycleIds);
         if (cErr) return setError(cErr.message);
@@ -88,8 +88,27 @@ export default function SettlementBoard({ payees, monthStr, onMonthChange, onOpe
       supabase.from("payee_claim_items").select("*").eq("tutor_id", user.id).eq("month", monthDate),
       supabase.from("payee_statements").select("*").eq("tutor_id", user.id).eq("month", monthDate),
     ]);
+    // Lines on every SENT statement (each lesson is claimed once), for received-basis payees.
+    const claimedLines = [];
+    const { data: allSts } = await supabase.from("payee_statements").select("id").eq("tutor_id", user.id);
+    const stIds = (allSts ?? []).map((x) => x.id);
+    if (stIds.length) {
+      for (let from = 0; ; from += 900) {
+        const { data: ls, error: lnErr } = await supabase
+          .from("payee_statement_lines")
+          .select("lesson_id, kind, statement_id, base_amount, amount")
+          .eq("tutor_id", user.id)
+          .in("statement_id", stIds)
+          .order("id", { ascending: true })
+          .range(from, from + 899);
+        if (lnErr) return setError(lnErr.message);
+        claimedLines.push(...(ls ?? []));
+        if (!ls || ls.length < 900) break;
+      }
+    }
     setError(null);
     setData({
+      claimedLines,
       students: studs ?? [],
       lessons,
       cycles,
@@ -121,8 +140,40 @@ export default function SettlementBoard({ payees, monthStr, onMonthChange, onOpe
     for (const payee of activePayees) {
       const studs = data.students.filter((s) => s.payee_id === payee.id);
       const record = data.records.find((r) => r.payee_id === payee.id) ?? null;
+      const effPayee = record ? { ...payee, share_percent: record.share_percent } : payee;
+      // Received-basis payees use the same engine as their statement page (a statement sent
+      // before the basis started stays on the lessons-taught maths).
+      const received =
+        payee.statement_basis === "received" &&
+        !(record && payee.received_basis_start && start < payee.received_basis_start);
+      if (received) {
+        const rs = buildReceivedStatement({
+          payee: effPayee,
+          students: studs,
+          lessons: data.lessons.filter((l) => studs.some((s) => s.id === l.student_id)),
+          cycles: data.cycles,
+          items: data.items.filter((i) => i.payee_id === payee.id),
+          range: { start, end },
+          claimedLines: data.claimedLines,
+          currentStatementId: record?.id ?? null,
+          frozenLines: record ? data.claimedLines.filter((l) => l.statement_id === record.id) : null,
+        });
+        if (rs.blocks.length > 0 || record || rs.items.length > 0) {
+          claimCards.push({
+            payee,
+            record,
+            st: {
+              net: rs.net,
+              sharePct: rs.sharePct,
+              unpaidByStudents: rs.carryForward.unpaidTotal,
+              writtenOffByStudents: rs.carryForward.writtenOffTotal,
+            },
+          });
+        }
+        continue;
+      }
       const st = buildStatement({
-        payee: record ? { ...payee, share_percent: record.share_percent } : payee,
+        payee: effPayee,
         students: studs,
         lessons: data.lessons.filter((l) => studs.some((s) => s.id === l.student_id)),
         items: data.items.filter((i) => i.payee_id === payee.id),
