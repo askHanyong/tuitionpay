@@ -1,3 +1,5 @@
+import { assertLessonsNotOnSentStatement, friendlyLessonDeleteMessage } from "../lib/lessonDelete";
+import { useToast } from "../contexts/ToastContext";
 import SettledNoticeWarning from "../components/SettledNoticeWarning";
 import { useSettledNoticeWarning } from "../hooks/useSettledNoticeWarning";
 import { useEffect, useMemo, useState } from "react";
@@ -84,6 +86,7 @@ export default function Calendar() {
   const { user } = useAuth();
   const terms = useTerms();
   const [askPaidDate, paidDateDialog] = usePaidDate();
+  const { showToast } = useToast();
   const [monthDate, setMonthDate] = useState(startOfMonth(new Date()));
   const [lessons, setLessons] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -321,27 +324,38 @@ export default function Calendar() {
   const confirmDeleteLesson = async () => {
     if (!deleteTarget) return;
     if (!(await confirmClosedMonthChange({ tutorId: user.id, kind: "lesson", dateKeys: lessonChangeDates(deleteTarget, null) }))) return;
+    try {
+      await assertLessonsNotOnSentStatement(user.id, [deleteTarget.id]);
+    } catch (blocked) {
+      showToast(blocked.message, "error");
+      return;
+    }
     setDeleting(true);
     await deleteFromGoogleCalendar(deleteTarget);
-    await supabase
+    const { error: delErr } = await supabase
       .from("lessons")
       .delete()
       .eq("id", deleteTarget.id)
       .eq("tutor_id", user.id);
     setDeleting(false);
+    if (delErr) {
+      showToast(await friendlyLessonDeleteMessage(delErr, user.id, [deleteTarget.id]), "error");
+      return;
+    }
     setDeleteTarget(null);
     await reloadLessons();
   };
 
   const handleDeleteLessonFromModal = async (lessonId) => {
     if (!(await confirmClosedMonthChange({ tutorId: user.id, kind: "lesson", dateKeys: lessonChangeDates(lessons.find((l) => l.id === lessonId), null) }))) return;
+    await assertLessonsNotOnSentStatement(user.id, [lessonId]); // throws the friendly message, before Google is touched
     await deleteFromGoogleCalendar(lessons.find((l) => l.id === lessonId));
     const { error } = await supabase
       .from("lessons")
       .delete()
       .eq("id", lessonId)
       .eq("tutor_id", user.id);
-    if (error) throw new Error(error.message);
+    if (error) throw new Error(await friendlyLessonDeleteMessage(error, user.id, [lessonId]));
     setLessons((prev) => prev.filter((l) => l.id !== lessonId));
     setDetailLesson(null);
     await reloadLessons();
@@ -624,7 +638,7 @@ export default function Calendar() {
                 <button
                   type="button"
                   onClick={confirmDeleteLesson}
-                  disabled={deleting || deleteWarning.loading}
+                  disabled={deleting || deleteWarning.loading || Boolean(deleteWarning.blocked)}
                   className="min-h-11 rounded-md bg-red-600 px-4 text-sm font-medium text-white transition hover:bg-red-700 disabled:opacity-50"
                 >
                   {deleting ? "Deleting…" : deletingPaid ? "Delete anyway" : "Delete"}

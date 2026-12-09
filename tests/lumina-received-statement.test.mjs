@@ -178,3 +178,22 @@ test("Manual items are added to the total; practice students are skipped; roundi
   assert.ok(!s.blocks.some((b) => b.student.id === "p"));
   assert.equal(Math.round(s.lines.reduce((t, l) => t + l.amount * 100, 0)) + 1000, 6332);
 });
+
+test("REAL DATA: a SENT statement stays frozen (frozenLines): later payments and edits do not change it", () => {
+  const nov = novemberStatement();
+  const frozenLines = nov.lines; // what Mark as sent stored
+  const r = real();
+  // After sending: Avani's 7 Nov notice is marked paid (on 30 Nov, before month end) and a rate is edited.
+  const av = r.cycles.find((c) => c.id === r.lessons.find((l) => l.lesson_date === "2026-11-07" && l.student_id === r.students.find((s) => s.name === "Avani").id).payment_cycle_id);
+  av.status = "paid"; av.paid_at = "2026-11-30T04:00:00Z";
+  r.lessons.find((l) => l.lesson_date === "2026-11-03" && l.student_id === r.students.find((s) => s.name.startsWith("Allegra")).id).rate = 999;
+  const live = buildReceivedStatement({ ...r, range: NOV });
+  // Allegra's 3 Nov lesson is 2 hours: $300 -> $1,998 (+1,698), and Avani's paid lesson adds $300.
+  assert.equal(live.feesPaidToPayee, 4045 + 1698 + 300, "unfrozen figures would move");
+  const frozen = buildReceivedStatement({ ...r, range: NOV, frozenLines, currentStatementId: "stmt-nov" });
+  assert.equal(frozen.net, 3336);
+  assert.equal(frozen.feesPaidToPayee, 4045);
+  assert.equal(frozen.lines.length, nov.lines.length);
+  const avani = frozen.blocks.find((b) => b.student.name === "Avani").rows.find((x) => x.date === "2026-11-07");
+  assert.equal(avani.tag, "Paid 30 Nov — next statement", "newly paid lesson is shown, not counted");
+});

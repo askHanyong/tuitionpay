@@ -7,7 +7,10 @@ import AppShell from "../components/AppShell";
 import SettlementBoard from "../components/SettlementBoard";
 import { formatSGD } from "../lib/paymentNotice";
 import { excludePractice } from "../lib/practice";
+import ReceivedStatement from "../components/ReceivedStatement";
+import { useConfirmDialog } from "../hooks/useConfirmDialog";
 import {
+  buildReceivedStatement,
   buildStatement,
   currentMonthStr,
   directPayerLabel,
@@ -43,7 +46,8 @@ export default function Statements() {
     const m = searchParams.get("month");
     return m && /^\d{4}-\d{2}$/.test(m) ? m : currentMonthStr();
   });
-  const [form, setForm] = useState({ id: null, name: "", share_percent: "80" });
+  const EMPTY_FORM = { id: null, name: "", share_percent: "80", statement_basis: "taught", received_basis_start: "", shares_placement_fee: false };
+  const [form, setForm] = useState(EMPTY_FORM);
   const [showForm, setShowForm] = useState(false);
   const [saving, setSaving] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -55,6 +59,9 @@ export default function Statements() {
   const [paidIds, setPaidIds] = useState(() => new Set());
   const [writtenOffIds, setWrittenOffIds] = useState(() => new Set());
   const [boardVersion, setBoardVersion] = useState(0);
+  const [cycles, setCycles] = useState([]);
+  const [claimedLines, setClaimedLines] = useState([]);
+  const [choose, confirmDialog] = useConfirmDialog();
 
   const activePayees = payees.filter((p) => !p.archived);
   const payee = payees.find((p) => p.id === payeeId) ?? null;
@@ -129,12 +136,14 @@ export default function Statements() {
       const cycleIds = [...new Set((les ?? []).map((l) => l.payment_cycle_id).filter(Boolean))];
       let paid = new Set();
       let writtenOff = new Set();
+      if (!cycleIds.length) setCycles([]);
       if (cycleIds.length) {
         const { data: cyc } = await supabase
           .from("payment_cycles")
-          .select("id, status")
+          .select("id, status, paid_at, waived_at")
           .eq("tutor_id", user.id)
           .in("id", cycleIds);
+        setCycles(cyc ?? []);
         const paidCycles = new Set((cyc ?? []).filter((c) => c.status === "paid").map((c) => c.id));
         paid = new Set((les ?? []).filter((l) => paidCycles.has(l.payment_cycle_id)).map((l) => l.id));
         const waivedCycles = new Set((cyc ?? []).filter((c) => c.status === "waived").map((c) => c.id));
@@ -175,6 +184,33 @@ export default function Statements() {
     setRecord(rec ?? null);
   };
 
+  // Lines already on this payee's SENT statements (each lesson can be claimed once per kind).
+  const loadClaimed = async () => {
+    if (!user || !payeeId) return;
+    const { data: sts, error: stErr } = await supabase
+      .from("payee_statements")
+      .select("id")
+      .eq("tutor_id", user.id)
+      .eq("payee_id", payeeId);
+    if (stErr) return setError(stErr.message);
+    const ids = (sts ?? []).map((x) => x.id);
+    if (ids.length === 0) return setClaimedLines([]);
+    const rows = [];
+    for (let from = 0; ; from += 900) {
+      const { data, error: lErr } = await supabase
+        .from("payee_statement_lines")
+        .select("lesson_id, kind, statement_id, base_amount, amount")
+        .eq("tutor_id", user.id)
+        .in("statement_id", ids)
+        .order("id", { ascending: true })
+        .range(from, from + 899);
+      if (lErr) return setError(lErr.message);
+      rows.push(...(data ?? []));
+      if (!data || data.length < 900) break;
+    }
+    setClaimedLines(rows);
+  };
+
   const loadUnpaid = async () => {
     if (!user) return;
     const { data } = await supabase
@@ -190,6 +226,7 @@ export default function Statements() {
   useEffect(() => {
     (async () => {
       await loadItemsAndRecord();
+      await loadClaimed();
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id, payeeId, monthStr]);
@@ -228,9 +265,36 @@ export default function Statements() {
     [effectivePayee, linkedStudents, lessons, items, monthStr, paidIds, writtenOffIds],
   );
 
+  const isReceived = effectivePayee?.statement_basis === "received";
+  const receivedInputs = (nextItems) => ({
+    payee: effectivePayee,
+    students: linkedStudents,
+    lessons,
+    cycles,
+    items: nextItems,
+    range: monthRange(monthStr),
+    claimedLines,
+    currentStatementId: record?.id ?? null,
+    // A sent statement is frozen at the lines it stored.
+    frozenLines: record ? claimedLines.filter((l) => l.statement_id === record.id) : null,
+  });
+  const receivedStatement = useMemo(
+    () => (isReceived ? buildReceivedStatement(receivedInputs(items)) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [isReceived, effectivePayee, linkedStudents, lessons, cycles, items, monthStr, claimedLines, record],
+  );
+
   const syncClaimedTotal = async (nextItems) => {
     // Keep a sent statement's recorded total in step with the lines on screen.
     if (!record || record.status === "reimbursed") return;
+    if (isReceived) {
+      await supabase
+        .from("payee_statements")
+        .update({ claimed_total: buildReceivedStatement(receivedInputs(nextItems)).net })
+        .eq("id", record.id)
+        .eq("tutor_id", user.id);
+      return;
+    }
     const next = buildStatement({
       payee: effectivePayee,
       students: linkedStudents,
@@ -289,16 +353,43 @@ export default function Statements() {
   };
 
   const markSent = async () => {
-    const { error: err } = await supabase.from("payee_statements").insert({
-      tutor_id: user.id,
-      payee_id: payeeId,
-      month: monthDate,
-      share_percent: payee.share_percent,
-      claimed_total: statement.net,
-    });
-    if (err) return setError(err.message);
+    setError(null);
+    if (isReceived) {
+      // Money-received basis: freeze the total AND write the lines (one per lesson and kind).
+      const { data: created, error: err } = await supabase
+        .from("payee_statements")
+        .insert({
+          tutor_id: user.id,
+          payee_id: payeeId,
+          month: monthDate,
+          share_percent: payee.share_percent,
+          claimed_total: receivedStatement.net,
+        })
+        .select()
+        .single();
+      if (err) return setError(err.message);
+      const lines = receivedStatement.lines.map((l) => ({ ...l, tutor_id: user.id, statement_id: created.id }));
+      for (let i = 0; i < lines.length; i += 200) {
+        const { error: lineErr } = await supabase.from("payee_statement_lines").insert(lines.slice(i, i + 200));
+        if (lineErr) {
+          // Nothing half-sent: remove the statement (its lines go with it).
+          await supabase.from("payee_statements").delete().eq("id", created.id).eq("tutor_id", user.id);
+          return setError(`Could not mark as sent: ${lineErr.message}`);
+        }
+      }
+    } else {
+      const { error: err } = await supabase.from("payee_statements").insert({
+        tutor_id: user.id,
+        payee_id: payeeId,
+        month: monthDate,
+        share_percent: payee.share_percent,
+        claimed_total: statement.net,
+      });
+      if (err) return setError(err.message);
+    }
     showToast("Marked as sent");
     await loadItemsAndRecord();
+    await loadClaimed();
     loadUnpaid();
   };
 
@@ -317,23 +408,35 @@ export default function Statements() {
     loadUnpaid();
   };
 
+  // Undo sent removes the statement and (by cascade) its lines. Only while it is not reimbursed.
   const undoSent = async () => {
-    const { error: err } = await supabase
+    const { data: removed, error: err } = await supabase
       .from("payee_statements")
       .delete()
       .eq("id", record.id)
-      .eq("tutor_id", user.id);
+      .eq("tutor_id", user.id)
+      .eq("status", "sent")
+      .select("id");
     if (err) return setError(err.message);
+    if (!removed?.length) return setError("This statement is marked as reimbursed. Undo that first.");
     await loadItemsAndRecord();
+    await loadClaimed();
     loadUnpaid();
   };
 
   const openNew = () => {
-    setForm({ id: null, name: "", share_percent: "80" });
+    setForm(EMPTY_FORM);
     setShowForm(true);
   };
   const openEdit = (p) => {
-    setForm({ id: p.id, name: p.name, share_percent: String(p.share_percent) });
+    setForm({
+      id: p.id,
+      name: p.name,
+      share_percent: String(p.share_percent),
+      statement_basis: p.statement_basis ?? "taught",
+      received_basis_start: p.received_basis_start ?? "",
+      shares_placement_fee: Boolean(p.shares_placement_fee),
+    });
     setShowForm(true);
   };
 
@@ -343,9 +446,31 @@ export default function Statements() {
     const pct = Number(form.share_percent);
     if (!name) return setError("Please enter a name.");
     if (!(pct >= 0 && pct <= 100)) return setError("Share must be between 0 and 100.");
+    const received = form.statement_basis === "received";
+    if (received && !/^\d{4}-\d{2}-\d{2}$/.test(form.received_basis_start)) {
+      return setError("Please pick the date the money-received basis starts.");
+    }
+    // Changing how a payee is counted changes statements that are not sent yet.
+    if (form.id) {
+      const before = payees.find((x) => x.id === form.id);
+      if (before && before.statement_basis !== form.statement_basis) {
+        const answer = await choose({
+          title: "Change how this payee is counted?",
+          body: `${name} will be counted by ${received ? "money received" : "lessons taught"} from now on. Statements already sent keep the figures they were sent with; ones not sent yet will change.`,
+          actions: [{ key: "ok", label: "Change it" }],
+        });
+        if (answer !== "ok") return;
+      }
+    }
     setSaving(true);
     setError(null);
-    const payload = { name, share_percent: pct };
+    const payload = {
+      name,
+      share_percent: pct,
+      statement_basis: form.statement_basis,
+      received_basis_start: received ? form.received_basis_start : null,
+      shares_placement_fee: Boolean(form.shares_placement_fee),
+    };
     const res = form.id
       ? await supabase.from("payees").update(payload).eq("id", form.id).eq("tutor_id", user.id)
       : await supabase
@@ -395,6 +520,108 @@ export default function Statements() {
       setExporting(false);
     }
   };
+
+  const addItemForm = (
+    <form onSubmit={addItem} className="rounded-md border border-dashed border-gray-300 p-3">
+      <p className="mb-2 text-xs font-medium text-gray-600">Add an expense or adjustment</p>
+      <div className="grid gap-2 sm:grid-cols-[1fr_7rem_10rem]">
+        <input
+          className={inputClass}
+          placeholder="e.g. Transport to centre"
+          value={itemForm.description}
+          onChange={(e) => setItemForm({ ...itemForm, description: e.target.value })}
+        />
+        <input
+          className={inputClass}
+          type="number"
+          inputMode="decimal"
+          min="0"
+          step="0.01"
+          placeholder="$"
+          value={itemForm.amount}
+          onChange={(e) => setItemForm({ ...itemForm, amount: e.target.value })}
+        />
+        <select
+          className={inputClass}
+          value={itemForm.direction}
+          onChange={(e) => setItemForm({ ...itemForm, direction: e.target.value })}
+        >
+          <option value="owed_to_me">{payee.name} owes me</option>
+          <option value="i_owe">I owe {payee.name}</option>
+        </select>
+      </div>
+      <div className="mt-2 flex gap-2">
+        <input
+          className={inputClass}
+          placeholder="Note (optional)"
+          value={itemForm.note}
+          onChange={(e) => setItemForm({ ...itemForm, note: e.target.value })}
+        />
+        <button
+          type="submit"
+          disabled={savingItem}
+          className="min-h-10 shrink-0 rounded-md border border-gray-300 px-3 text-sm font-medium text-gray-700 hover:bg-gray-100 disabled:opacity-50"
+        >
+          Add
+        </button>
+      </div>
+    </form>
+  );
+
+  const statusButtons = (
+    <>
+      <div className="flex flex-wrap items-center gap-2">
+      <button
+        onClick={handleExport}
+        disabled={exporting || isReceived}
+        className="min-h-11 rounded-md bg-[#1b2d4f] px-4 text-sm font-medium text-white hover:bg-[#15243f] disabled:opacity-50"
+      >
+        {exporting ? "Preparing…" : "⬇ Download Excel"}
+      </button>
+      {!record && (
+        <button
+          onClick={markSent}
+          className="min-h-11 rounded-md border border-gray-300 px-4 text-sm font-medium text-gray-700 hover:bg-gray-100"
+        >
+          ✓ Mark as sent
+        </button>
+      )}
+      {record?.status === "sent" && (
+        <>
+          <button
+            onClick={() => setReimbursed(record, true)}
+            className="min-h-11 rounded-md bg-[#5ecfaa] px-4 text-sm font-medium text-[#1b2d4f] hover:brightness-95"
+          >
+            💰 Mark as reimbursed
+          </button>
+          <button onClick={undoSent} className="text-xs text-gray-500 underline">
+            Undo sent
+          </button>
+        </>
+      )}
+      {record?.status === "reimbursed" && (
+        <>
+          <span className="text-sm text-green-700">
+            ✅ Reimbursed{" "}
+            {record.reimbursed_at &&
+              new Date(record.reimbursed_at).toLocaleDateString("en-SG", { day: "numeric", month: "short" })}
+          </span>
+          <button onClick={() => setReimbursed(record, false)} className="text-xs text-gray-500 underline">
+            Undo
+          </button>
+        </>
+      )}
+      </div>
+      {record && (
+        <p className="text-xs text-gray-500">
+          Sent {new Date(record.sent_at).toLocaleDateString("en-SG", { day: "numeric", month: "short" })} at {Number(record.share_percent)}% share.
+        </p>
+      )}
+      {isReceived && (
+        <span className="text-xs text-gray-500">Excel/PDF for this layout comes next (Phase 4).</span>
+      )}
+    </>
+  );
 
   return (
     <AppShell>
@@ -458,6 +685,41 @@ export default function Statements() {
                 onChange={(e) => setForm({ ...form, share_percent: e.target.value })}
               />
             </div>
+            <div className="sm:col-span-3 grid gap-3 sm:grid-cols-[1fr_1fr_1fr]">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-gray-600">Count by</label>
+                <select
+                  className={inputClass}
+                  value={form.statement_basis}
+                  onChange={(e) => setForm({ ...form, statement_basis: e.target.value })}
+                >
+                  <option value="taught">Lessons taught</option>
+                  <option value="received">Money received</option>
+                </select>
+              </div>
+              {form.statement_basis === "received" && (
+                <>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-gray-600">Money-received basis starts</label>
+                    <input
+                      className={inputClass}
+                      type="date"
+                      value={form.received_basis_start}
+                      onChange={(e) => setForm({ ...form, received_basis_start: e.target.value })}
+                    />
+                    <p className="mt-1 text-xs text-gray-500">Lessons taught before this date never appear.</p>
+                  </div>
+                  <label className="flex min-h-10 items-center gap-2 self-end text-sm text-gray-700">
+                    <input
+                      type="checkbox"
+                      checked={form.shares_placement_fee}
+                      onChange={(e) => setForm({ ...form, shares_placement_fee: e.target.checked })}
+                    />
+                    Agency shares placement fees
+                  </label>
+                </>
+              )}
+            </div>
             <div className="flex items-end gap-2">
               <button
                 type="submit"
@@ -486,7 +748,9 @@ export default function Statements() {
             {payees.map((p) => (
               <li key={p.id} className="flex items-center justify-between gap-2 py-2">
                 <span className={`text-sm ${p.archived ? "text-gray-400" : "text-gray-900"}`}>
-                  {p.name} · {Number(p.share_percent)}%{p.archived ? " (archived)" : ""}
+                  {p.name} · {Number(p.share_percent)}%
+                  {p.statement_basis === "received" ? ` · money received from ${fmtDay(p.received_basis_start)}` : ""}
+                  {p.archived ? " (archived)" : ""}
                 </span>
                 <span className="flex gap-3 text-xs">
                   <button onClick={() => openEdit(p)} className="text-gray-600 hover:text-gray-900">
@@ -544,7 +808,9 @@ export default function Statements() {
               </select>
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-gray-600">Month (lessons taught)</label>
+              <label className="mb-1 block text-xs font-medium text-gray-600">
+                Month ({isReceived ? "money received" : "lessons taught"})
+              </label>
               <input
                 className={inputClass}
                 type="month"
@@ -554,7 +820,27 @@ export default function Statements() {
             </div>
           </div>
 
-          {statement && (
+          {isReceived && receivedStatement && (
+            <>
+              <h2 className="mb-3 text-base font-semibold text-gray-900">
+                {payee.name} — {monthLabelFromStr(monthStr)}
+              </h2>
+              {linkedStudents.length === 0 ? (
+                <p className="text-sm text-gray-500">
+                  No students are linked to {payee.name} yet. Open a student on the{" "}
+                  <Link to="/students" className="underline">Students</Link> page, edit, and choose this payee.
+                </p>
+              ) : (
+                <div className="space-y-4">
+                  <ReceivedStatement payee={payee} statement={receivedStatement} onDeleteItem={deleteItem} frozen={Boolean(record)} />
+                  {addItemForm}
+                  {statusButtons}
+                </div>
+              )}
+            </>
+          )}
+
+          {!isReceived && statement && (
             <>
               <h2 className="mb-3 text-base font-semibold text-gray-900">
                 {payee.name} — {monthLabelFromStr(monthStr)}
@@ -710,104 +996,15 @@ export default function Statements() {
                     )}
                   </div>
 
-                  <form onSubmit={addItem} className="rounded-md border border-dashed border-gray-300 p-3">
-                    <p className="mb-2 text-xs font-medium text-gray-600">Add an expense or adjustment</p>
-                    <div className="grid gap-2 sm:grid-cols-[1fr_7rem_10rem]">
-                      <input
-                        className={inputClass}
-                        placeholder="e.g. Transport to centre"
-                        value={itemForm.description}
-                        onChange={(e) => setItemForm({ ...itemForm, description: e.target.value })}
-                      />
-                      <input
-                        className={inputClass}
-                        type="number"
-                        inputMode="decimal"
-                        min="0"
-                        step="0.01"
-                        placeholder="$"
-                        value={itemForm.amount}
-                        onChange={(e) => setItemForm({ ...itemForm, amount: e.target.value })}
-                      />
-                      <select
-                        className={inputClass}
-                        value={itemForm.direction}
-                        onChange={(e) => setItemForm({ ...itemForm, direction: e.target.value })}
-                      >
-                        <option value="owed_to_me">{payee.name} owes me</option>
-                        <option value="i_owe">I owe {payee.name}</option>
-                      </select>
-                    </div>
-                    <div className="mt-2 flex gap-2">
-                      <input
-                        className={inputClass}
-                        placeholder="Note (optional)"
-                        value={itemForm.note}
-                        onChange={(e) => setItemForm({ ...itemForm, note: e.target.value })}
-                      />
-                      <button
-                        type="submit"
-                        disabled={savingItem}
-                        className="min-h-10 shrink-0 rounded-md border border-gray-300 px-3 text-sm font-medium text-gray-700 hover:bg-gray-100 disabled:opacity-50"
-                      >
-                        Add
-                      </button>
-                    </div>
-                  </form>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    onClick={handleExport}
-                    disabled={exporting}
-                    className="min-h-11 rounded-md bg-[#1b2d4f] px-4 text-sm font-medium text-white hover:bg-[#15243f] disabled:opacity-50"
-                  >
-                    {exporting ? "Preparing…" : "⬇ Download Excel"}
-                  </button>
-                  {!record && (
-                    <button
-                      onClick={markSent}
-                      className="min-h-11 rounded-md border border-gray-300 px-4 text-sm font-medium text-gray-700 hover:bg-gray-100"
-                    >
-                      ✓ Mark as sent
-                    </button>
-                  )}
-                  {record?.status === "sent" && (
-                    <>
-                      <button
-                        onClick={() => setReimbursed(record, true)}
-                        className="min-h-11 rounded-md bg-[#5ecfaa] px-4 text-sm font-medium text-[#1b2d4f] hover:brightness-95"
-                      >
-                        💰 Mark as reimbursed
-                      </button>
-                      <button onClick={undoSent} className="text-xs text-gray-500 underline">
-                        Undo sent
-                      </button>
-                    </>
-                  )}
-                  {record?.status === "reimbursed" && (
-                    <>
-                      <span className="text-sm text-green-700">
-                        ✅ Reimbursed{" "}
-                        {record.reimbursed_at &&
-                          new Date(record.reimbursed_at).toLocaleDateString("en-SG", { day: "numeric", month: "short" })}
-                      </span>
-                      <button onClick={() => setReimbursed(record, false)} className="text-xs text-gray-500 underline">
-                        Undo
-                      </button>
-                    </>
-                  )}
-                  </div>
-                  {record && (
-                    <p className="text-xs text-gray-500">
-                      Sent {new Date(record.sent_at).toLocaleDateString("en-SG", { day: "numeric", month: "short" })} at {Number(record.share_percent)}% share.
-                    </p>
-                  )}
+                  {addItemForm}
+                  {statusButtons}
                 </div>
               )}
             </>
           )}
         </section>
       )}
+      {confirmDialog}
     </AppShell>
   );
 }

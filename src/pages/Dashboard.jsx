@@ -1,3 +1,4 @@
+import { assertLessonsNotOnSentStatement, friendlyLessonDeleteMessage } from "../lib/lessonDelete";
 import { useConfirmDialog } from "../hooks/useConfirmDialog";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -1330,6 +1331,7 @@ export default function Dashboard() {
     // Path 4 had no closed-month guard. (The paid/written-off notice warning is inside the detail modal.)
     const target = overdueLessons.find((l) => l.id === lessonId);
     if (!(await confirmClosedMonthChange({ tutorId: user.id, kind: "lesson", skip: target?.students?.is_practice, dateKeys: lessonChangeDates(target, null) }))) return;
+    await assertLessonsNotOnSentStatement(user.id, [lessonId]); // friendly message, before Google is touched
     await deleteOverdueLessonFromGoogleCalendar(
       overdueLessons.find((l) => l.id === lessonId),
     );
@@ -1338,7 +1340,7 @@ export default function Dashboard() {
       .delete()
       .eq("id", lessonId)
       .eq("tutor_id", user.id);
-    if (error) throw new Error(error.message);
+    if (error) throw new Error(await friendlyLessonDeleteMessage(error, user.id, [lessonId]));
     setDetailOverdueLesson(null);
     await loadAll();
   };

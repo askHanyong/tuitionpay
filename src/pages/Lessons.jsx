@@ -1,3 +1,4 @@
+import { assertLessonsNotOnSentStatement, friendlyLessonDeleteMessage } from "../lib/lessonDelete";
 import SettledNoticeWarning from "../components/SettledNoticeWarning";
 import { useSettledNoticeWarning } from "../hooks/useSettledNoticeWarning";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -1158,8 +1159,15 @@ export default function Lessons() {
     const id = deleteTarget;
     if (!id) return;
     if (!(await confirmClosedMonthChange({ tutorId: user.id, kind: "lesson", dateKeys: lessonChangeDates(lessons.find((l) => l.id === id), null) }))) return;
-    setDeleting(true);
     setError(null);
+    try {
+      await assertLessonsNotOnSentStatement(user.id, [id]);
+    } catch (blocked) {
+      setError(blocked.message);
+      showToast(blocked.message, "error");
+      return;
+    }
+    setDeleting(true);
     await deleteLessonFromGoogleCalendar(lessons.find((l) => l.id === id));
     const { error } = await supabase
       .from("lessons")
@@ -1168,8 +1176,9 @@ export default function Lessons() {
       .eq("tutor_id", user.id);
     setDeleting(false);
     if (error) {
-      setError(error.message);
-      showToast(error.message, "error");
+      const message = await friendlyLessonDeleteMessage(error, user.id, [id]);
+      setError(message);
+      showToast(message, "error");
       setDeleteTarget(null);
       return;
     }
@@ -2281,7 +2290,7 @@ export default function Lessons() {
                 <button
                   type="button"
                   onClick={confirmDelete}
-                  disabled={deleting || deleteWarning.loading}
+                  disabled={deleting || deleteWarning.loading || Boolean(deleteWarning.blocked)}
                   className="min-h-11 rounded-md bg-red-600 px-4 text-sm font-medium text-white transition hover:bg-red-700 disabled:opacity-50"
                 >
                   {deleting ? "Deleting…" : deletingPaid ? "Delete anyway" : "Delete"}
