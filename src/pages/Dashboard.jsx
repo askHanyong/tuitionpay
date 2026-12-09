@@ -1,4 +1,3 @@
-import { confirmDeleteOnSettledNotice } from "../lib/lessonDelete";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { supabase } from "../lib/supabase";
@@ -1326,10 +1325,9 @@ export default function Dashboard() {
   };
 
   const handleDeleteOverdueLesson = async (lessonId) => {
-    // Path 4 had no guards: closed-month warning and the paid/written-off notice warning.
+    // Path 4 had no closed-month guard. (The paid/written-off notice warning is inside the detail modal.)
     const target = overdueLessons.find((l) => l.id === lessonId);
     if (!(await confirmClosedMonthChange({ tutorId: user.id, kind: "lesson", skip: target?.students?.is_practice, dateKeys: lessonChangeDates(target, null) }))) return;
-    if (!(await confirmDeleteOnSettledNotice({ tutorId: user.id, lessonIds: [lessonId] }))) return;
     await deleteOverdueLessonFromGoogleCalendar(
       overdueLessons.find((l) => l.id === lessonId),
     );

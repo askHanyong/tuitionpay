@@ -8,9 +8,10 @@ import { fmtDayShort } from "./closeoffFormat";
 
 const STATES = { paid: "paid", waived: "written off" };
 
-// Pure: the warning text for lessons that sit on settled notices. `rows` come from
-// findSettledNoticeLessons. Returns null when there is nothing to warn about.
-export function buildSettledDeleteMessage(rows) {
+// Pure: the warning text for lessons that sit on settled notices, WITHOUT the final
+// "Delete anyway?" question (the inline boxes have a button for that).
+// `rows` come from findSettledNoticeLessons. Returns null when there is nothing to warn about.
+export function buildSettledDeleteBody(rows) {
   if (!rows.length) return null;
   const describe = (c) => {
     const state = STATES[c.status];
@@ -27,8 +28,7 @@ export function buildSettledDeleteMessage(rows) {
     (many
       ? "Deleting them will not change those notices, so their totals will no longer match their lessons.\n\n"
       : "Deleting the lesson will not change that notice, so its total will no longer match its lessons.\n\n") +
-    `If you're moving or fixing ${many ? "these lessons" : "this lesson"}, edit ${many ? "them" : "it"} instead of deleting and re-adding ${many ? "them" : "it"}.\n\n` +
-    "Delete anyway?";
+    `If you're moving or fixing ${many ? "these lessons" : "this lesson"}, edit ${many ? "them" : "it"} instead of deleting and re-adding ${many ? "them" : "it"}.`;
   if (rows.length === 1) {
     const r = rows[0];
     const who = r.student ? `${r.student}'s lesson on ${fmtDayShort(r.lesson_date)}` : "This lesson";
@@ -38,6 +38,12 @@ export function buildSettledDeleteMessage(rows) {
   const list = notices.slice(0, 4).map((c) => `• ${describe(c)}`).join("\n");
   const more = notices.length > 4 ? `\n• and ${notices.length - 4} more` : "";
   return `${rows.length} of these lessons are on payment notices that are already paid or written off:\n${list}${more}\n\n${tail}`;
+}
+
+// The same text as a window.confirm question (used where there is no inline box).
+export function buildSettledDeleteMessage(rows) {
+  const body = buildSettledDeleteBody(rows);
+  return body ? `${body}\n\nDelete anyway?` : null;
 }
 
 // Lessons (of non-practice students) on a paid / written-off notice.

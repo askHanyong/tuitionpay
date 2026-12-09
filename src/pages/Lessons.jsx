@@ -1,4 +1,5 @@
-import { confirmDeleteOnSettledNotice } from "../lib/lessonDelete";
+import SettledNoticeWarning from "../components/SettledNoticeWarning";
+import { useSettledNoticeWarning } from "../hooks/useSettledNoticeWarning";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link, useLocation } from "react-router-dom";
@@ -212,6 +213,7 @@ export default function Lessons() {
   const [editingId, setEditingId] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
+  const deleteWarning = useSettledNoticeWarning(user?.id, deleteTarget ? [deleteTarget] : [], Boolean(deleteTarget));
   const [conflictWarning, setConflictWarning] = useState(null);
   const [checkingConflict, setCheckingConflict] = useState(false);
   const [step, setStep] = useState(1);
@@ -226,7 +228,7 @@ export default function Lessons() {
   const [meetLinkCopied, setMeetLinkCopied] = useState(null);
   const [practitionerRates, setPractitionerRates] = useState([]);
   const [practitionerCompanies, setPractitionerCompanies] = useState([]);
-  const [paymentCycles, setPaymentCycles] = useState([]);
+  const [, setPaymentCycles] = useState([]);
 
   const [defaultDateFrom] = useState(() => daysAgo(30));
   const [defaultDateTo] = useState(() => today());
@@ -1156,7 +1158,6 @@ export default function Lessons() {
     const id = deleteTarget;
     if (!id) return;
     if (!(await confirmClosedMonthChange({ tutorId: user.id, kind: "lesson", dateKeys: lessonChangeDates(lessons.find((l) => l.id === id), null) }))) return;
-    if (!(await confirmDeleteOnSettledNotice({ tutorId: user.id, lessonIds: [id] }))) return;
     setDeleting(true);
     setError(null);
     await deleteLessonFromGoogleCalendar(lessons.find((l) => l.id === id));
@@ -2253,12 +2254,7 @@ export default function Lessons() {
       </section>
 
       {deleteTarget && (() => {
-        const targetLesson = lessons.find((l) => l.id === deleteTarget);
-        const targetCycleId = targetLesson?.payment_cycle_id;
-        const targetCycle = targetCycleId
-          ? paymentCycles.find((c) => c.id === targetCycleId)
-          : null;
-        const deletingPaid = targetCycle?.status === "paid";
+        const deletingPaid = deleteWarning.warn;
         return (
           <div
             className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center sm:p-4"
@@ -2268,11 +2264,7 @@ export default function Lessons() {
               className="w-full max-w-sm rounded-t-2xl bg-white p-6 shadow-xl sm:rounded-2xl"
               onClick={(e) => e.stopPropagation()}
             >
-              {deletingPaid && (
-                <div className="mb-4 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
-                  ⚠️ This {terms.lesson.toLowerCase()} is part of a payment that&apos;s already been marked as paid. Deleting it won&apos;t reverse the payment — you&apos;ll need to handle that manually if needed.
-                </div>
-              )}
+              <SettledNoticeWarning warning={deleteWarning} />
               <p className="text-sm text-gray-700">
                 Are you sure you want to delete this {terms.lesson.toLowerCase()}? This cannot be
                 undone.
@@ -2289,7 +2281,7 @@ export default function Lessons() {
                 <button
                   type="button"
                   onClick={confirmDelete}
-                  disabled={deleting}
+                  disabled={deleting || deleteWarning.loading}
                   className="min-h-11 rounded-md bg-red-600 px-4 text-sm font-medium text-white transition hover:bg-red-700 disabled:opacity-50"
                 >
                   {deleting ? "Deleting…" : deletingPaid ? "Delete anyway" : "Delete"}
