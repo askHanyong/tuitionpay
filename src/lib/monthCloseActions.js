@@ -4,6 +4,7 @@
 // directly: those tables are read-only for the browser.
 
 import { closeoffRpc } from "./closeoff";
+import { assertLessonsNotOnSentStatement, friendlyLessonDeleteMessage } from "./lessonDelete";
 import { supabase } from "./supabase";
 import { lessonAmount } from "./paymentMode";
 import { deleteCalendarEvent, getValidAccessToken } from "./googleCalendar";
@@ -82,6 +83,7 @@ export async function markLessonDone(tutorId, lessonId) {
 // "Didn't happen": remove the Google Calendar event (best effort, exactly like
 // Lessons.jsx confirmDelete) and then delete the lesson.
 export async function deleteLessonWithCalendar(tutorId, lessonId) {
+  await assertLessonsNotOnSentStatement(tutorId, [lessonId]); // friendly message, before Google is touched
   const { data: row, error } = await supabase
     .from("lessons")
     .select("google_event_id")
@@ -105,9 +107,8 @@ export async function deleteLessonWithCalendar(tutorId, lessonId) {
       // Best-effort: carry on with deleting the lesson whether or not the event was removed.
     }
   }
-  must(
-    await supabase.from("lessons").delete().eq("id", lessonId).eq("tutor_id", tutorId),
-  );
+  const del = await supabase.from("lessons").delete().eq("id", lessonId).eq("tutor_id", tutorId);
+  if (del.error) throw new Error(await friendlyLessonDeleteMessage(del.error, tutorId, [lessonId]));
 }
 
 // All of a student's unbilled completed lessons, any date: "Bill now" bills every one.

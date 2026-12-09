@@ -1,5 +1,5 @@
 import { useConfirmDialog } from "../hooks/useConfirmDialog";
-import { confirmDeleteOnSettledNotice } from "../lib/lessonDelete";
+import { assertLessonsNotOnSentStatement, confirmDeleteOnSettledNotice, friendlyLessonDeleteMessage } from "../lib/lessonDelete";
 import { useEffect, useState } from "react";
 import { supabase } from "../lib/supabase";
 import { completedLessonDates, confirmClosedMonthChange } from "../lib/closedMonths";
@@ -306,12 +306,13 @@ export default function ScheduleLessonsModal({
         }))
       ) return;
       if (toDelete.length) {
+        await assertLessonsNotOnSentStatement(user.id, toDelete); // friendly message
         const { error } = await supabase
           .from("lessons")
           .delete()
           .in("id", toDelete)
           .eq("tutor_id", user.id);
-        if (error) throw error;
+        if (error) throw new Error(await friendlyLessonDeleteMessage(error, user.id, toDelete));
       }
       let inserted = [];
       if (toInsert.length) {

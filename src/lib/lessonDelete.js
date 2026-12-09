@@ -84,3 +84,70 @@ export async function confirmDeleteOnSettledNotice({ tutorId, lessonIds, ask }) 
   if (!body) return true;
   return ask ? ask(body) : window.confirm(`${body}\n\nDelete anyway?`);
 }
+
+// ── Lessons on a SENT payee statement cannot be deleted (payee_statement_lines.lesson_id,
+// ON DELETE NO ACTION). The tutor gets a friendly message instead of a database error.
+const monthName = (monthIso) => {
+  const [y, m] = String(monthIso).slice(0, 7).split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString("en-SG", { month: "long", timeZone: "UTC" });
+};
+const UNDO = "Undo sent on that statement first if you need to delete it.";
+
+// Pure. rows: [{ lesson_id, month ("YYYY-MM-DD"), payee }]. Returns null when none.
+export function buildSentStatementMessage(rows) {
+  if (!rows.length) return null;
+  const places = [...new Map(rows.map((r) => [`${r.month}|${r.payee}`, r])).values()];
+  if (rows.length === 1 || places.length === 1) {
+    const r = places[0];
+    const what = rows.length === 1 ? "This lesson is" : `These ${rows.length} lessons are`;
+    return `${what} on the ${monthName(r.month)} statement already sent to ${r.payee || "the payee"}. ${UNDO}`;
+  }
+  const list = places.map((r) => `${monthName(r.month)} (${r.payee || "the payee"})`).join(", ");
+  return `These lessons are on statements already sent: ${list}. Undo sent on those statements first if you need to delete them.`;
+}
+
+export async function findSentStatementLessons(tutorId, lessonIds) {
+  const ids = [...new Set((lessonIds ?? []).filter(Boolean))];
+  if (!tutorId || ids.length === 0) return [];
+  const out = [];
+  for (let i = 0; i < ids.length; i += 100) {
+    const { data, error } = await supabase
+      .from("payee_statement_lines")
+      .select("lesson_id, payee_statements(month, payees(name))")
+      .eq("tutor_id", tutorId)
+      .in("lesson_id", ids.slice(i, i + 100));
+    if (error) throw error;
+    for (const r of data ?? []) {
+      out.push({ lesson_id: r.lesson_id, month: r.payee_statements?.month ?? "", payee: r.payee_statements?.payees?.name ?? "" });
+    }
+  }
+  return out;
+}
+
+// Throws an Error with the friendly message when any lesson is on a sent statement.
+// Call this BEFORE touching Google Calendar, so no calendar event is removed for a lesson
+// that cannot be deleted. A failed lookup never blocks (the database still protects it).
+export async function assertLessonsNotOnSentStatement(tutorId, lessonIds) {
+  let rows;
+  try {
+    rows = await findSentStatementLessons(tutorId, lessonIds);
+  } catch (e) {
+    console.error("[lessonDelete] could not check sent statements", e);
+    return;
+  }
+  const message = buildSentStatementMessage(rows);
+  if (message) throw new Error(message);
+}
+
+// Turns the database's refusal into the same friendly message. Anything else is returned as is.
+export async function friendlyLessonDeleteMessage(error, tutorId, lessonIds) {
+  const raw = error?.message ?? "Could not delete the lesson.";
+  if (error?.code !== "23503" && !/payee_statement_lines/.test(raw)) return raw;
+  try {
+    const message = buildSentStatementMessage(await findSentStatementLessons(tutorId, lessonIds));
+    if (message) return message;
+  } catch {
+    /* fall through to the generic wording */
+  }
+  return `This lesson is on a statement already sent to a payee. ${UNDO}`;
+}

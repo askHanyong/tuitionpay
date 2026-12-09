@@ -150,7 +150,7 @@ export default function LessonDetailModal({
               </button>
               <button
                 onClick={handleConfirmDelete}
-                disabled={deleting || settled.loading}
+                disabled={deleting || settled.loading || Boolean(settled.blocked)}
                 className="min-h-11 rounded-md bg-red-600 px-4 text-sm font-medium text-white transition hover:bg-red-700 disabled:opacity-50"
               >
                 {deleting ? "Deleting..." : settled.warn ? "Delete anyway" : "Yes, delete"}

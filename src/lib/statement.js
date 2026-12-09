@@ -197,6 +197,10 @@ export const RECEIVED_KINDS = ["payee_collected", "tutor_collected", "placement"
 // range:      { start, end } of the statement month, end exclusive
 // claimedLines: payee_statement_lines rows { lesson_id, kind, statement_id } already on SENT
 //             statements; those on currentStatementId are ignored (re-reading a sent statement)
+// frozenLines: when the statement has been SENT, its stored payee_statement_lines
+//             { lesson_id, kind, base_amount, amount }. Only those (lesson, kind) pairs are
+//             counted, with the stored amounts, so later payments or edits cannot change a sent
+//             statement. Anything else is shown with its status tag.
 export function buildReceivedStatement({
   payee,
   students,
@@ -206,8 +210,10 @@ export function buildReceivedStatement({
   range,
   claimedLines = [],
   currentStatementId = null,
+  frozenLines = null,
 }) {
   const sharePct = Number(payee.share_percent);
+  const frozen = frozenLines ? new Map(frozenLines.map((l) => [`${l.lesson_id}|${l.kind}`, l])) : null;
   const basisStart = payee.received_basis_start || null;
   const sharesPlacement = Boolean(payee.shares_placement_fee);
   const claimed = new Set(
@@ -272,13 +278,19 @@ export function buildReceivedStatement({
       };
 
       // A / B: the part that is not placement money, once paid.
-      if (countedC > 0 && !claimed.has(`${l.id}|${kind}`)) {
-        if (status === "paid") {
+      const key = `${l.id}|${kind}`;
+      if (countedC > 0 && !claimed.has(key)) {
+        if (frozen ? frozen.has(key) : status === "paid") {
+          const f = frozen?.get(key);
           const amountLine = kind === "payee_collected" ? pctC(countedC, sharePct) : -pctC(countedC, 100 - sharePct);
-          lines.push({ lesson_id: l.id, kind, base_amount: fromC(countedC), amount: fromC(amountLine) });
+          lines.push(
+            f
+              ? { lesson_id: l.id, kind, base_amount: Number(f.base_amount), amount: Number(f.amount) }
+              : { lesson_id: l.id, kind, base_amount: fromC(countedC), amount: fromC(amountLine) },
+          );
           row.status = "counted";
           row.countedKind = kind;
-        } else if (status === "paid_later") {
+        } else if (status === "paid_later" || status === "paid") {
           row.status = "paid_later";
           row.tag = `Paid ${fmtDate(paidOn)} — next statement`;
           carry.paidLater.push({ student: student.name, studentId: student.id, date: l.lesson_date, amount: fromC(countedC), paidOn });
@@ -294,13 +306,14 @@ export function buildReceivedStatement({
       }
 
       // C: the placement-fee part, counted in the month the lesson is taught.
-      if (sharesPlacement && placementC > 0 && !claimed.has(`${l.id}|placement`)) {
-        lines.push({
-          lesson_id: l.id,
-          kind: "placement",
-          base_amount: fromC(placementC),
-          amount: fromC(pctC(placementC, 100 - sharePct)),
-        });
+      const placementKey = `${l.id}|placement`;
+      const placementFrozen = frozen?.get(placementKey);
+      if (frozen ? Boolean(placementFrozen) : sharesPlacement && placementC > 0 && !claimed.has(placementKey)) {
+        lines.push(
+          placementFrozen
+            ? { lesson_id: l.id, kind: "placement", base_amount: Number(placementFrozen.base_amount), amount: Number(placementFrozen.amount) }
+            : { lesson_id: l.id, kind: "placement", base_amount: fromC(placementC), amount: fromC(pctC(placementC, 100 - sharePct)) },
+        );
         row.placementCounted = true;
         if (row.status === "none") row.status = "placement";
       }
