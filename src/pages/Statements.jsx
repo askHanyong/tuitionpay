@@ -265,7 +265,12 @@ export default function Statements() {
     [effectivePayee, linkedStudents, lessons, items, monthStr, paidIds, writtenOffIds],
   );
 
-  const isReceived = effectivePayee?.statement_basis === "received";
+  // A statement SENT before the received basis started (e.g. October) was made on the lessons-taught
+  // basis: keep showing it that way, with the figures it was sent with.
+  const sentBeforeReceivedBasis = Boolean(
+    record && effectivePayee?.received_basis_start && monthRange(monthStr).start < effectivePayee.received_basis_start,
+  );
+  const isReceived = effectivePayee?.statement_basis === "received" && !sentBeforeReceivedBasis;
   const receivedInputs = (nextItems) => ({
     payee: effectivePayee,
     students: linkedStudents,
@@ -546,8 +551,8 @@ export default function Statements() {
           value={itemForm.direction}
           onChange={(e) => setItemForm({ ...itemForm, direction: e.target.value })}
         >
-          <option value="owed_to_me">{payee.name} owes me</option>
-          <option value="i_owe">I owe {payee.name}</option>
+          <option value="owed_to_me">{payee?.name} owes me</option>
+          <option value="i_owe">I owe {payee?.name}</option>
         </select>
       </div>
       <div className="mt-2 flex gap-2">
