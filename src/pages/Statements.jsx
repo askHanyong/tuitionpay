@@ -8,6 +8,7 @@ import SettlementBoard from "../components/SettlementBoard";
 import { formatSGD } from "../lib/paymentNotice";
 import { excludePractice } from "../lib/practice";
 import ReceivedStatement from "../components/ReceivedStatement";
+import { downloadReceivedPdf, downloadReceivedXlsx } from "../lib/receivedExport";
 import { useConfirmDialog } from "../hooks/useConfirmDialog";
 import {
   buildReceivedStatement,
@@ -505,7 +506,7 @@ export default function Statements() {
     }
   };
 
-  const handleExport = async () => {
+  const handleExport = async (format = "xlsx") => {
     setExporting(true);
     try {
       const { data: tutor } = await supabase
@@ -513,12 +514,17 @@ export default function Statements() {
         .select("full_name")
         .eq("id", user.id)
         .maybeSingle();
-      await downloadStatementXlsx({
+      const args = {
         payee: effectivePayee,
         monthStr,
         tutorName: tutor?.full_name || user.user_metadata?.full_name || "",
-        statement,
-      });
+      };
+      if (isReceived) {
+        const fn = format === "pdf" ? downloadReceivedPdf : downloadReceivedXlsx;
+        await fn({ ...args, statement: receivedStatement });
+      } else {
+        await downloadStatementXlsx({ ...args, statement });
+      }
     } catch (err) {
       setError(err.message);
     } finally {
@@ -577,12 +583,21 @@ export default function Statements() {
     <>
       <div className="flex flex-wrap items-center gap-2">
       <button
-        onClick={handleExport}
-        disabled={exporting || isReceived}
+        onClick={() => handleExport("xlsx")}
+        disabled={exporting}
         className="min-h-11 rounded-md bg-[#1b2d4f] px-4 text-sm font-medium text-white hover:bg-[#15243f] disabled:opacity-50"
       >
         {exporting ? "Preparing…" : "⬇ Download Excel"}
       </button>
+      {isReceived && (
+        <button
+          onClick={() => handleExport("pdf")}
+          disabled={exporting}
+          className="min-h-11 rounded-md bg-[#1b2d4f] px-4 text-sm font-medium text-white hover:bg-[#15243f] disabled:opacity-50"
+        >
+          ⬇ Download PDF
+        </button>
+      )}
       {!record && (
         <button
           onClick={markSent}
@@ -621,9 +636,6 @@ export default function Statements() {
         <p className="text-xs text-gray-500">
           Sent {new Date(record.sent_at).toLocaleDateString("en-SG", { day: "numeric", month: "short" })} at {Number(record.share_percent)}% share.
         </p>
-      )}
-      {isReceived && (
-        <span className="text-xs text-gray-500">Excel/PDF for this layout comes next (Phase 4).</span>
       )}
     </>
   );
