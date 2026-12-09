@@ -11,7 +11,7 @@
 --                                   of placement fees
 --  2. payee_statement_lines: the lessons a sent statement counted, one row per
 --     (lesson, kind). unique (lesson_id, kind) stops a lesson being claimed twice for the
---     same reason. A lesson on a sent statement cannot be deleted (ON DELETE RESTRICT);
+--     same reason. A lesson on a sent statement cannot be deleted (ON DELETE NO ACTION);
 --     "Undo sent" deletes the statement and its lines (ON DELETE CASCADE from the statement).
 --  3. Lumina is switched to the received basis, starting 2026-11-01, sharing placement fees.
 --
@@ -83,7 +83,7 @@ CREATE TABLE IF NOT EXISTS public.payee_statement_lines (
   id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tutor_id      uuid NOT NULL REFERENCES public.tutors(id) ON DELETE CASCADE,
   statement_id  uuid NOT NULL REFERENCES public.payee_statements(id) ON DELETE CASCADE,
-  lesson_id     uuid NOT NULL REFERENCES public.lessons(id) ON DELETE RESTRICT,
+  lesson_id     uuid NOT NULL REFERENCES public.lessons(id) ON DELETE NO ACTION,
   kind          text NOT NULL CHECK (kind IN ('payee_collected', 'tutor_collected', 'placement')),
   base_amount   numeric(10, 2) NOT NULL,
   amount        numeric(10, 2) NOT NULL,
@@ -181,14 +181,14 @@ BEGIN
     RAISE EXCEPTION 'payee_statement_lines RLS/policies not as expected (rls=%, policies=%).', v_rls, v_pol;
   END IF;
 
-  -- lesson_id must be ON DELETE RESTRICT ('r'); statement_id ON DELETE CASCADE ('c').
+  -- lesson_id must be ON DELETE NO ACTION ('a'); statement_id ON DELETE CASCADE ('c').
   SELECT string_agg(a.attname::text || ':' || c.confdeltype::text, ',' ORDER BY a.attname::text)
   INTO v_fk
   FROM pg_constraint c
   JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1]
   WHERE c.conrelid = 'public.payee_statement_lines'::regclass AND c.contype = 'f'
     AND a.attname IN ('lesson_id', 'statement_id');
-  IF v_fk IS DISTINCT FROM 'lesson_id:r,statement_id:c' THEN
+  IF v_fk IS DISTINCT FROM 'lesson_id:a,statement_id:c' THEN
     RAISE EXCEPTION 'Foreign key actions not as expected: %', v_fk;
   END IF;
 END $$;
@@ -210,7 +210,7 @@ COMMIT;
 -- WHERE table_schema = 'public' AND table_name = 'payee_statement_lines' AND grantee IN ('anon', 'authenticated')
 -- GROUP BY grantee;
 --
--- -- V3. Constraints (expect: unique (lesson_id, kind); FKs lesson_id r = RESTRICT, statement_id c = CASCADE, tutor_id c).
+-- -- V3. Constraints (expect: unique (lesson_id, kind); FKs lesson_id a = NO ACTION, statement_id c = CASCADE, tutor_id c).
 -- SELECT conname, contype, confdeltype FROM pg_constraint
 -- WHERE conrelid = 'public.payee_statement_lines'::regclass ORDER BY conname;
 --
