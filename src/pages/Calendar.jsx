@@ -1,3 +1,5 @@
+import SettledNoticeWarning from "../components/SettledNoticeWarning";
+import { useSettledNoticeWarning } from "../hooks/useSettledNoticeWarning";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { supabase } from "../lib/supabase";
@@ -89,6 +91,7 @@ export default function Calendar() {
   const [detailLesson, setDetailLesson] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
+  const deleteWarning = useSettledNoticeWarning(user?.id, deleteTarget ? [deleteTarget.id] : [], Boolean(deleteTarget));
   const [practitionerCompanies, setPractitionerCompanies] = useState([]);
   const isPractitioner = user?.user_metadata?.user_type === "practitioner";
 
@@ -595,8 +598,7 @@ export default function Calendar() {
       )}
 
       {deleteTarget && (() => {
-        const cycle = deleteTarget.payment_cycles;
-        const deletingPaid = cycle?.status === "paid";
+        const deletingPaid = deleteWarning.warn;
         return (
           <div
             className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center sm:p-4"
@@ -606,11 +608,7 @@ export default function Calendar() {
               className="w-full max-w-sm rounded-t-2xl bg-white p-6 shadow-xl sm:rounded-2xl"
               onClick={(e) => e.stopPropagation()}
             >
-              {deletingPaid && (
-                <div className="mb-4 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
-                  ⚠️ This {terms.lesson.toLowerCase()} is part of a payment that&apos;s already been marked as paid. Deleting it won&apos;t reverse the payment — you&apos;ll need to handle that manually if needed.
-                </div>
-              )}
+              <SettledNoticeWarning warning={deleteWarning} />
               <p className="text-sm text-gray-700">
                 Are you sure you want to delete this {terms.lesson.toLowerCase()}? This cannot be undone.
               </p>
@@ -626,7 +624,7 @@ export default function Calendar() {
                 <button
                   type="button"
                   onClick={confirmDeleteLesson}
-                  disabled={deleting}
+                  disabled={deleting || deleteWarning.loading}
                   className="min-h-11 rounded-md bg-red-600 px-4 text-sm font-medium text-white transition hover:bg-red-700 disabled:opacity-50"
                 >
                   {deleting ? "Deleting…" : deletingPaid ? "Delete anyway" : "Delete"}
