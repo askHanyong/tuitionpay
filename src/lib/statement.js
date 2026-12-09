@@ -4,6 +4,7 @@
 // that share. If the tutor collected it, the tutor owes the agency the rest.
 
 import { lessonAmount } from "./paymentMode";
+import { lessonOrder } from "./collectedBreakdown";
 
 // "SSEC" -> "Paid directly by SSEC"; text that already starts with "Paid" is kept as typed.
 export const directPayerLabel = (payer) =>
@@ -160,6 +161,233 @@ export function buildStatement({
     iOweAgency,
     net: round2(agencyOwesMe - iOweAgency + itemsTotal),
     totalHours: round2(blocks.reduce((s, b) => s + b.hours, 0)),
+  };
+}
+
+// ── Money-received basis (docs/specs/lumina-cash-statement.md, Phase 2) ───────
+// For a payee with statement_basis = 'received'. A lesson counts once its notice
+// is PAID (not when it is taught); placement fees count in the month the lesson
+// is taught. All maths in whole cents; every line is signed so the lines add up
+// to the statement total exactly.
+//
+//   A  paid to the payee   (fee_collected_by 'payee'): kind payee_collected, line +share%
+//   B  paid to the tutor   (fee_collected_by 'me'):    kind tutor_collected, line -(100-share)%
+//   C  placement fee part  (payee.shares_placement_fee): kind placement,     line +(100-share)%
+//
+// Singapore time throughout: a payment's day is its SGT calendar day. "Paid by the
+// end of the month" means paid day < range.end, so a payment marked after its
+// statement went out is picked up by the next statement.
+const SGT_OFFSET_MS = 8 * 60 * 60 * 1000;
+const pad2 = (n) => String(n).padStart(2, "0");
+const sgtDay = (ts) => {
+  const d = new Date(new Date(ts).getTime() + SGT_OFFSET_MS);
+  return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;
+};
+const toC = (n) => Math.round((Number(n) + Number.EPSILON) * 100);
+const fromC = (c) => c / 100;
+const pctC = (cents, pct) => Math.round((cents * pct) / 100);
+
+export const RECEIVED_KINDS = ["payee_collected", "tutor_collected", "placement"];
+
+// payee:      { share_percent, received_basis_start, shares_placement_fee }
+// students:   this payee's students (practice students are skipped)
+// lessons:    ALL completed lessons of those students (earlier ones are needed to know how
+//             much of a one-off placement fee was used up), with payment_cycle_id
+// cycles:     payment_cycles { id, status, paid_at, waived_at }
+// range:      { start, end } of the statement month, end exclusive
+// claimedLines: payee_statement_lines rows { lesson_id, kind, statement_id } already on SENT
+//             statements; those on currentStatementId are ignored (re-reading a sent statement)
+export function buildReceivedStatement({
+  payee,
+  students,
+  lessons,
+  cycles = [],
+  items = [],
+  range,
+  claimedLines = [],
+  currentStatementId = null,
+}) {
+  const sharePct = Number(payee.share_percent);
+  const basisStart = payee.received_basis_start || null;
+  const sharesPlacement = Boolean(payee.shares_placement_fee);
+  const claimed = new Set(
+    claimedLines
+      .filter((l) => !currentStatementId || l.statement_id !== currentStatementId)
+      .map((l) => `${l.lesson_id}|${l.kind}`),
+  );
+  const cycleById = new Map(cycles.map((c) => [c.id, c]));
+
+  const blocks = [];
+  const lines = []; // { lesson_id, kind, base_amount, amount } for Mark as sent
+  const carry = { unpaid: [], paidLater: [], writtenOff: [] };
+
+  for (const student of students) {
+    if (student.is_practice) continue;
+    const kind = student.fee_collected_by === "me" ? "tutor_collected" : "payee_collected";
+    const sorted = lessons
+      .filter((l) => l.student_id === student.id && l.is_completed !== false)
+      .sort(lessonOrder);
+
+    // One-off placement fee comes off the earliest lessons (same rule as buildStatement).
+    let feeLeft = toC(student.placement_fee_amount);
+    const feeStart = student.placement_fee_start || null;
+
+    const rows = [];
+    for (const l of sorted) {
+      const amountC = toC(lessonAmount(l, student));
+      let placementC = 0;
+      if (feeLeft > 0 && (!feeStart || l.lesson_date >= feeStart)) {
+        placementC = Math.min(feeLeft, amountC);
+        feeLeft -= placementC;
+      }
+      if (basisStart && l.lesson_date < basisStart) continue; // claimed under the old basis
+      if (l.lesson_date >= range.end) continue; // taught after this statement month
+      const countedC = amountC - placementC;
+      const perSession = l.rate_type === "per_session";
+
+      const cycle = l.payment_cycle_id ? cycleById.get(l.payment_cycle_id) : null;
+      let status = "unpaid";
+      let paidOn = null;
+      if (cycle?.status === "waived") status = "written_off";
+      else if (cycle?.status === "paid") {
+        paidOn = cycle.paid_at ? sgtDay(cycle.paid_at) : null;
+        status = paidOn && paidOn < range.end ? "paid" : "paid_later";
+      }
+
+      const row = {
+        id: l.id,
+        date: l.lesson_date,
+        subject: l.subject || student.subject || "",
+        hours: perSession ? null : (l.duration_minutes ?? 0) / 60,
+        rate: l.rate ?? student.hourly_rate ?? 0,
+        perSession,
+        amount: fromC(amountC),
+        placementFee: fromC(placementC),
+        counted: fromC(countedC),
+        status: "none",
+        tag: null,
+        paidOn,
+        countedKind: null,
+        placementCounted: false,
+      };
+
+      // A / B: the part that is not placement money, once paid.
+      if (countedC > 0 && !claimed.has(`${l.id}|${kind}`)) {
+        if (status === "paid") {
+          const amountLine = kind === "payee_collected" ? pctC(countedC, sharePct) : -pctC(countedC, 100 - sharePct);
+          lines.push({ lesson_id: l.id, kind, base_amount: fromC(countedC), amount: fromC(amountLine) });
+          row.status = "counted";
+          row.countedKind = kind;
+        } else if (status === "paid_later") {
+          row.status = "paid_later";
+          row.tag = `Paid ${fmtDate(paidOn)} — next statement`;
+          carry.paidLater.push({ student: student.name, studentId: student.id, date: l.lesson_date, amount: fromC(countedC), paidOn });
+        } else if (status === "written_off") {
+          row.status = "written_off";
+          row.tag = "Written off";
+          carry.writtenOff.push({ student: student.name, studentId: student.id, date: l.lesson_date, amount: fromC(countedC) });
+        } else {
+          row.status = "unpaid";
+          row.tag = "Not paid — carries forward";
+          carry.unpaid.push({ student: student.name, studentId: student.id, date: l.lesson_date, amount: fromC(countedC) });
+        }
+      }
+
+      // C: the placement-fee part, counted in the month the lesson is taught.
+      if (sharesPlacement && placementC > 0 && !claimed.has(`${l.id}|placement`)) {
+        lines.push({
+          lesson_id: l.id,
+          kind: "placement",
+          base_amount: fromC(placementC),
+          amount: fromC(pctC(placementC, 100 - sharePct)),
+        });
+        row.placementCounted = true;
+        if (row.status === "none") row.status = "placement";
+      }
+
+      if (row.status !== "none") rows.push(row);
+    }
+    if (rows.length === 0) continue;
+    blocks.push({
+      student,
+      collectedBy: kind === "tutor_collected" ? "me" : "payee",
+      directPayer: (student.direct_payer ?? "").trim(),
+      placementAgency: student.placement_fee_agency || "referral agency",
+      rows,
+    });
+  }
+  blocks.sort((a, b) => a.student.name.localeCompare(b.student.name));
+
+  const byKind = (k) => lines.filter((l) => l.kind === k);
+  const sumC = (arr, key) => arr.reduce((t, l) => t + toC(l[key]), 0);
+  const A = byKind("payee_collected");
+  const B = byKind("tutor_collected");
+  const C = byKind("placement");
+
+  const feesPaidToPayee = fromC(sumC(A, "base_amount"));
+  const payeeOwesMe = fromC(sumC(A, "amount"));
+  const feesPaidDirect = fromC(sumC(B, "base_amount"));
+  const iOwePayee = fromC(-sumC(B, "amount"));
+  const placementBase = fromC(sumC(C, "base_amount"));
+  const placementReimbursement = fromC(sumC(C, "amount"));
+  const itemsTotal = fromC(items.reduce((t, i) => t + toC(i.amount), 0));
+  const net = fromC(sumC(A, "amount") + sumC(B, "amount") + sumC(C, "amount") + toC(itemsTotal));
+
+  // Placement reimbursement listed per student ("Alice $300, Alyssa $260, ...").
+  const lessonStudent = new Map();
+  for (const b of blocks) for (const r of b.rows) lessonStudent.set(r.id, b.student);
+  const placementMap = new Map();
+  for (const l of C) {
+    const st = lessonStudent.get(l.lesson_id);
+    const e = placementMap.get(st.id) ?? { student: st.name, baseC: 0, amountC: 0 };
+    e.baseC += toC(l.base_amount);
+    e.amountC += toC(l.amount);
+    placementMap.set(st.id, e);
+  }
+  const placementStudents = [...placementMap.values()]
+    .map((e) => ({ student: e.student, base: fromC(e.baseC), amount: fromC(e.amountC) }))
+    .sort((a, b) => a.student.localeCompare(b.student));
+
+  // Directly-collected fees grouped by who paid the tutor, only for lessons counted now.
+  const groupMap = new Map();
+  for (const b of blocks.filter((x) => x.collectedBy === "me")) {
+    const baseC = b.rows.filter((r) => r.countedKind === "tutor_collected").reduce((t, r) => t + toC(r.counted), 0);
+    if (baseC === 0) continue;
+    const key = b.directPayer || "Direct";
+    const g = groupMap.get(key) ?? { payer: key, totalC: 0, students: [] };
+    g.totalC += baseC;
+    g.students.push(b.student.name);
+    groupMap.set(key, g);
+  }
+  const directGroups = [...groupMap.values()]
+    .map((g) => ({ payer: g.payer, total: fromC(g.totalC), students: g.students }))
+    .sort((a, b) => (a.payer === "Direct" ? 1 : b.payer === "Direct" ? -1 : a.payer.localeCompare(b.payer)));
+
+  const carrySum = (arr) => fromC(arr.reduce((t, x) => t + toC(x.amount), 0));
+  return {
+    basis: "received",
+    sharePct,
+    items,
+    itemsTotal,
+    blocks,
+    lines, // exactly what Mark as sent writes to payee_statement_lines
+    feesPaidToPayee,
+    payeeOwesMe,
+    feesPaidDirect,
+    iOwePayee,
+    placementBase,
+    placementReimbursement,
+    placementStudents,
+    directGroups,
+    net,
+    carryForward: {
+      unpaid: carry.unpaid,
+      paidLater: carry.paidLater,
+      writtenOff: carry.writtenOff,
+      unpaidTotal: carrySum(carry.unpaid),
+      paidLaterTotal: carrySum(carry.paidLater),
+      writtenOffTotal: carrySum(carry.writtenOff),
+    },
   };
 }
 
