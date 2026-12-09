@@ -1,3 +1,4 @@
+import { useConfirmDialog } from "../hooks/useConfirmDialog";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { supabase } from "../lib/supabase";
@@ -189,6 +190,7 @@ export default function Dashboard() {
   const navigate = useNavigate();
   const { showToast } = useToast();
   const [askPaidDate, paidDateDialog] = usePaidDate();
+  const [choose, confirmDialog] = useConfirmDialog();
   const terms = useTerms();
   const isPractitioner = user?.user_metadata?.user_type === "practitioner";
   const [students, setStudents] = useState([]);
@@ -1196,7 +1198,7 @@ export default function Dashboard() {
 
   const handleBillNowMidCycle = async (student) => {
     if (!(await confirmClosedMonthChange({ tutorId: user.id, kind: "notice", dateKeys: () => latestUnbilledLessonDate(user.id, student.id) }))) return;
-    const prep = await prepareCloseoff({ tutorId: user.id, studentId: student.id, studentName: student.name });
+    const prep = await prepareCloseoff({ tutorId: user.id, studentId: student.id, studentName: student.name, choose });
     if (!prep.ok) return;
     const { error } = await closeoffRpc(student.id, prep.includeIds);
     if (error) {
@@ -1224,7 +1226,7 @@ export default function Dashboard() {
 
   const handleBillNowStalled = async (student) => {
     if (!(await confirmClosedMonthChange({ tutorId: user.id, kind: "notice", dateKeys: () => latestUnbilledLessonDate(user.id, student.id) }))) return;
-    const prep = await prepareCloseoff({ tutorId: user.id, studentId: student.id, studentName: student.name });
+    const prep = await prepareCloseoff({ tutorId: user.id, studentId: student.id, studentName: student.name, choose });
     if (!prep.ok) return;
     const { error } = await closeoffRpc(student.id, prep.includeIds);
     if (error) {
@@ -2290,6 +2292,7 @@ export default function Dashboard() {
       )}
 
       {paidDateDialog}
+      {confirmDialog}
 
       {reminderSheet && !isPractitioner && (
         <ReminderSheet

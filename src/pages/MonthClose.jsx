@@ -1,4 +1,5 @@
-import { confirmDeleteOnSettledNotice } from "../lib/lessonDelete";
+import { useConfirmDialog } from "../hooks/useConfirmDialog";
+import { buildSettledDeleteBody, findSettledNoticeLessons } from "../lib/lessonDelete";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import AppShell from "../components/AppShell";
@@ -203,6 +204,7 @@ export default function MonthClose() {
   const { user } = useAuth();
   const { showToast } = useToast();
   const [askPaidDate, paidDateDialog] = usePaidDate();
+  const [choose, confirmDialog] = useConfirmDialog();
   const tutorId = user?.id;
   const isPractitioner = user?.user_metadata?.user_type === "practitioner";
   const [searchParams, setSearchParams] = useSearchParams();
@@ -448,10 +450,21 @@ export default function MonthClose() {
   // before or after does not count in any closed figure.
   const onDeleteLesson = (it) =>
     runAction(async () => {
-      if (!window.confirm(`Delete this lesson on ${dayLabel(it.date, monthStr)}? It won't be counted or billed.`)) {
-        return false;
+      // One in-app box: the "didn't happen" question plus, when relevant, the paid/written-off notice warning.
+      let settled = "";
+      try {
+        const body = buildSettledDeleteBody(await findSettledNoticeLessons(tutorId, [it.ref_id]));
+        if (body) settled = `\n\n⚠️ ${body}`;
+      } catch (e) {
+        console.error("[MonthClose] could not check the lesson's notice", e);
+        settled = "\n\n⚠️ Couldn't check whether this lesson is on a paid payment notice.";
       }
-      if (!(await confirmDeleteOnSettledNotice({ tutorId, lessonIds: [it.ref_id] }))) return false;
+      const answer = await choose({
+        title: "Delete this lesson?",
+        body: `Delete this lesson on ${dayLabel(it.date, monthStr)}? It won't be counted or billed.${settled}`,
+        actions: [{ key: "ok", label: settled ? "Delete anyway" : "Delete", danger: true }],
+      });
+      if (answer !== "ok") return false;
       await deleteLessonWithCalendar(tutorId, it.ref_id);
       showToast("Lesson deleted.");
     });
@@ -497,7 +510,7 @@ export default function MonthClose() {
         (afterMonth > 0 ? ` ${afterMonth} of them ${afterMonth === 1 ? "is" : "are"} dated after ${mName}.` : "");
       if (!window.confirm(text)) return false;
       if (!(await confirmClosedMonthChange({ tutorId, kind: "notice", dateKeys: [unbilled.map((l) => l.lesson_date).sort().pop()] }))) return false;
-      const prep = await prepareCloseoff({ tutorId, studentId: student.id, studentName: student.name });
+      const prep = await prepareCloseoff({ tutorId, studentId: student.id, studentName: student.name, choose });
       if (!prep.ok) return false;
       await billStudentNow(student.id, prep.includeIds);
       showToast("Billed. A payment notice was created.");
@@ -864,6 +877,7 @@ export default function MonthClose() {
         />
       )}
       {paidDateDialog}
+      {confirmDialog}
     </AppShell>
   );
 }

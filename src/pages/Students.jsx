@@ -1,3 +1,4 @@
+import { useConfirmDialog } from "../hooks/useConfirmDialog";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link, useLocation, useNavigate } from "react-router-dom";
@@ -204,6 +205,7 @@ function StudentActionsMenu({ student, onEdit, onArchive, onDelete, paymentStatu
 export default function Students() {
   const { user } = useAuth();
   const { showToast } = useToast();
+  const [choose, confirmDialog] = useConfirmDialog();
   const terms = useTerms();
   const isPractitioner = user?.user_metadata?.user_type === "practitioner";
   const location = useLocation();
@@ -816,7 +818,7 @@ export default function Students() {
     if (!archiveDeletePrompt) return;
     const { student, action } = archiveDeletePrompt;
     if (!(await confirmClosedMonthChange({ tutorId: user.id, kind: "notice", skip: student.is_practice, dateKeys: () => latestUnbilledLessonDate(user.id, student.id) }))) return;
-    const prep = await prepareCloseoff({ tutorId: user.id, studentId: student.id, studentName: student.name });
+    const prep = await prepareCloseoff({ tutorId: user.id, studentId: student.id, studentName: student.name, choose });
     if (!prep.ok) return;
     setArchiveDeleteLoading(true);
     const { error } = await closeoffRpc(student.id, prep.includeIds);
@@ -1969,6 +1971,8 @@ export default function Students() {
           onScheduled={() => refreshLessonsFor(scheduleStudent.id)}
         />
       )}
+
+      {confirmDialog}
 
       {archiveDeletePrompt && (
         <ArchiveDeletePromptModal

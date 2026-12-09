@@ -25,25 +25,34 @@ export async function findUndoneLessons(tutorId, studentId) {
 
 // Resolves { ok: false } when the tutor backs out, otherwise
 // { ok: true, includeIds } (ids to mark done and include; usually empty).
-export async function prepareCloseoff({ tutorId, studentId, studentName }) {
+// `choose` is the in-app dialog from useConfirmDialog: choose({ title, body, actions })
+// resolves the chosen action's key, or null on cancel. Without it, window.confirm is used.
+export async function prepareCloseoff({ tutorId, studentId, studentName, choose = nativeChoose }) {
   let undone;
   try {
     undone = await findUndoneLessons(tutorId, studentId);
   } catch (e) {
     console.error("[closeoff] could not check for lessons not marked done", e);
-    const go = window.confirm(
-      "Couldn't check for lessons that aren't marked done. Bill only the lessons already marked done?",
-    );
-    return { ok: go, includeIds: [] };
+    const go = await choose({
+      title: "Couldn't check your lessons",
+      body: "We couldn't check for lessons that aren't marked done. Bill only the lessons already marked done?",
+      actions: [{ key: "without", label: "Bill completed lessons" }],
+    });
+    return { ok: go !== null, includeIds: [] };
   }
   if (undone.length === 0) return { ok: true, includeIds: [] };
 
   const dates = undone.map((l) => fmtDayShort(l.lesson_date)).join(", ");
   const n = undone.length;
-  const include = window.confirm(
-    `${studentName} has ${n} lesson${n === 1 ? "" : "s"} dated today or earlier that ${n === 1 ? "isn't" : "aren't"} marked done: ${dates}.\n\nMark ${n === 1 ? "it" : "them"} done and include ${n === 1 ? "it" : "them"} in this notice?\n\nOK = mark done and include. Cancel = more options.`,
-  );
-  if (include) {
+  const answer = await choose({
+    title: `${studentName}: ${n === 1 ? "a lesson isn't" : `${n} lessons aren't`} marked done`,
+    body: `${n === 1 ? "This lesson is" : "These lessons are"} dated today or earlier and ${n === 1 ? "isn't" : "aren't"} marked done: ${dates}.\n\nMark ${n === 1 ? "it" : "them"} done and include ${n === 1 ? "it" : "them"} in this notice, or bill only the lessons already marked done?${n === 1 ? " That lesson" : " Those lessons"} would then need billing separately later.`,
+    actions: [
+      { key: "without", label: "Bill without " + (n === 1 ? "it" : "them") },
+      { key: "include", label: "Mark done and include" },
+    ],
+  });
+  if (answer === "include") {
     // Marking lessons done changes lessons in whatever month they fall in.
     const okClosed = await confirmClosedMonthChange({
       tutorId,
@@ -53,10 +62,13 @@ export async function prepareCloseoff({ tutorId, studentId, studentName }) {
     if (!okClosed) return { ok: false, includeIds: [] };
     return { ok: true, includeIds: undone.map((l) => l.id) };
   }
-  const without = window.confirm(
-    `Bill only the lessons already marked done, and leave ${n === 1 ? "that lesson" : "those lessons"} out?\n\n${n === 1 ? "It" : "They"} will need to be billed separately later.\n\nOK = bill without ${n === 1 ? "it" : "them"}. Cancel = stop.`,
-  );
-  return { ok: without, includeIds: [] };
+  return { ok: answer === "without", includeIds: [] };
+}
+
+// Fallback when no in-app dialog is passed: OK picks the last action.
+async function nativeChoose({ title, body, actions }) {
+  const last = actions[actions.length - 1];
+  return window.confirm(`${title}\n\n${body}\n\nOK = ${last.label}.`) ? last.key : null;
 }
 
 // Calls the close-off function. The extra argument is only sent when there are

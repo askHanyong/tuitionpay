@@ -1,3 +1,4 @@
+import { useConfirmDialog } from "../hooks/useConfirmDialog";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { supabase } from "../lib/supabase";
@@ -32,6 +33,7 @@ export default function StudentProfile() {
   const navigate = useNavigate();
   const { showToast } = useToast();
   const [askPaidDate, paidDateDialog] = usePaidDate();
+  const [choose, confirmDialog] = useConfirmDialog();
   const { user } = useAuth();
   const isPractitioner = user?.user_metadata?.user_type === "practitioner";
   const terms = useTerms();
@@ -103,7 +105,7 @@ export default function StudentProfile() {
 
   const handleArchivePromptBillNow = async () => {
     if (!(await confirmClosedMonthChange({ tutorId: user.id, kind: "notice", skip: student.is_practice, dateKeys: () => latestUnbilledLessonDate(user.id, student.id) }))) return;
-    const prep = await prepareCloseoff({ tutorId: user.id, studentId: student.id, studentName: student.name });
+    const prep = await prepareCloseoff({ tutorId: user.id, studentId: student.id, studentName: student.name, choose });
     if (!prep.ok) return;
     setArchiveLoading(true);
     const { error } = await closeoffRpc(student.id, prep.includeIds);
@@ -416,7 +418,7 @@ export default function StudentProfile() {
 
   const handleBillNow = async () => {
     if (!(await confirmClosedMonthChange({ tutorId: user.id, kind: "notice", skip: student.is_practice, dateKeys: () => latestUnbilledLessonDate(user.id, student.id) }))) return;
-    const prep = await prepareCloseoff({ tutorId: user.id, studentId: student.id, studentName: student.name });
+    const prep = await prepareCloseoff({ tutorId: user.id, studentId: student.id, studentName: student.name, choose });
     if (!prep.ok) return;
     setBillNowLoading(true);
     setBillNowError(null);
@@ -1033,6 +1035,7 @@ export default function StudentProfile() {
       )}
 
       {paidDateDialog}
+      {confirmDialog}
 
       {preview && (
         <MessagePreviewModal

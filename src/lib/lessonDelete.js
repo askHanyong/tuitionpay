@@ -69,15 +69,18 @@ export async function findSettledNoticeLessons(tutorId, lessonIds) {
 
 // Resolves true when the delete may go ahead. Shows window.confirm only when a lesson
 // is on a settled notice. If the check itself fails the tutor is asked (never silent).
-export async function confirmDeleteOnSettledNotice({ tutorId, lessonIds }) {
+// `ask(body)` (optional) is an in-app dialog resolving true/false; default window.confirm.
+export async function confirmDeleteOnSettledNotice({ tutorId, lessonIds, ask }) {
   if (!tutorId) return true;
   let rows;
   try {
     rows = await findSettledNoticeLessons(tutorId, lessonIds);
   } catch (e) {
     console.error("[lessonDelete] could not check the lesson's notice", e);
-    return window.confirm("Couldn't check whether this lesson is on a paid notice. Delete anyway?");
+    const q = "Couldn't check whether this lesson is on a paid notice. Delete anyway?";
+    return ask ? ask(q) : window.confirm(q);
   }
-  const message = buildSettledDeleteMessage(rows);
-  return message ? window.confirm(message) : true;
+  const body = buildSettledDeleteBody(rows);
+  if (!body) return true;
+  return ask ? ask(body) : window.confirm(`${body}\n\nDelete anyway?`);
 }

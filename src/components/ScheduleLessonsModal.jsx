@@ -1,3 +1,4 @@
+import { useConfirmDialog } from "../hooks/useConfirmDialog";
 import { confirmDeleteOnSettledNotice } from "../lib/lessonDelete";
 import { useEffect, useState } from "react";
 import { supabase } from "../lib/supabase";
@@ -83,6 +84,7 @@ export default function ScheduleLessonsModal({
   onScheduled,
 }) {
   const { user } = useAuth();
+  const [choose, confirmDialog] = useConfirmDialog();
   const { showToast } = useToast();
   const terms = useTerms();
   const [dayOfWeek, setDayOfWeek] = useState(WEEKDAYS[0]);
@@ -290,7 +292,19 @@ export default function ScheduleLessonsModal({
         }
       }
       if (toDelete.length && !(await confirmClosedMonthChange({ tutorId: user.id, kind: "lesson", dateKeys: () => completedLessonDates(user.id, toDelete) }))) return;
-      if (toDelete.length && !(await confirmDeleteOnSettledNotice({ tutorId: user.id, lessonIds: toDelete }))) return;
+      if (
+        toDelete.length &&
+        !(await confirmDeleteOnSettledNotice({
+          tutorId: user.id,
+          lessonIds: toDelete,
+          ask: async (body) =>
+            (await choose({
+              title: "Replace these lessons?",
+              body,
+              actions: [{ key: "ok", label: "Delete anyway", danger: true }],
+            })) === "ok",
+        }))
+      ) return;
       if (toDelete.length) {
         const { error } = await supabase
           .from("lessons")
@@ -363,6 +377,8 @@ export default function ScheduleLessonsModal({
   })();
 
   return (
+    <>
+    {confirmDialog}
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
       onClick={onClose}
@@ -642,5 +658,6 @@ export default function ScheduleLessonsModal({
         )}
       </div>
     </div>
+    </>
   );
 }
