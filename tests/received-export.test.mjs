@@ -22,3 +22,18 @@ test("export model matches the statement (Nov 2026: $3,336)", () => {
   const tones = new Set(m.blocks.flatMap((b) => b.rows.map((r) => r.tone)));
   assert.ok(tones.has("unpaid") && tones.has("paid_later"));
 });
+
+import { receivedDirectLabel } from "../src/lib/statement.js";
+import { TAG_FILL } from "../src/lib/receivedExport.js";
+test("header shows direct_payer exactly as saved; empty falls back", () => {
+  assert.equal(receivedDirectLabel("Paid to Hanyong by Parent"), "Paid to Hanyong by Parent");
+  assert.equal(receivedDirectLabel("Parent pays directly to me"), "Parent pays directly to me");
+  assert.equal(receivedDirectLabel("SSEC"), "SSEC");
+  assert.equal(receivedDirectLabel(""), "Paid to Hanyong by Parent");
+  assert.equal(receivedDirectLabel(null), "Paid to Hanyong by Parent");
+  const m = buildExportModel({ payee: F.payee, statement: st, monthStr: "2026-11" });
+  assert.ok(!m.blocks.some((b) => /Paid directly by/.test(b.collected)));
+});
+test("unpaid and paid-later have different highlight fills", () => {
+  assert.notDeepEqual(TAG_FILL.unpaid, TAG_FILL.paid_later);
+});

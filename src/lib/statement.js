@@ -10,6 +10,9 @@ import { lessonOrder } from "./collectedBreakdown";
 export const directPayerLabel = (payer) =>
   /^paid\b/i.test(payer) ? payer : `Paid directly by ${payer}`;
 
+// Received-basis header for a student the tutor collects from: the saved text, as typed.
+export const receivedDirectLabel = (payer) => (payer && payer.trim()) || "Paid to Hanyong by Parent";
+
 const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 
 export function monthRange(monthStr) {

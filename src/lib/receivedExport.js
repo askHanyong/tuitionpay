@@ -1,6 +1,6 @@
 // Phase 4 of docs/specs/lumina-cash-statement.md: Excel + PDF of the money-received statement,
 // in the same layout as the Statements page (one block per student, then the summary).
-import { directPayerLabel, monthLabelFromStr } from "./statement";
+import { monthLabelFromStr, receivedDirectLabel } from "./statement";
 
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -25,12 +25,14 @@ export function statusText(r) {
 }
 // red = unpaid, amber = paid after month end, green = counted, grey = other
 export const TAG_RGB = {
-  unpaid: [185, 28, 28],
-  paid_later: [180, 83, 9],
+  unpaid: [153, 27, 27],
+  paid_later: [133, 77, 14],
   counted: [21, 128, 61],
   written_off: [107, 114, 128],
   placement: [107, 114, 128],
 };
+// Cell highlights, like the hand-made statement: light red = not paid, light amber = paid, next statement.
+export const TAG_FILL = { unpaid: [254, 226, 226], paid_later: [254, 243, 199] };
 const argb = ([r, g, b]) => "FF" + [r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("").toUpperCase();
 
 // Everything both exports need, as plain data.
@@ -42,9 +44,7 @@ export function buildExportModel({ payee, statement, monthStr }) {
     detail: [b.student.subject, b.student.level].filter(Boolean).join(" · "),
     collected:
       b.collectedBy === "me"
-        ? b.directPayer
-          ? directPayerLabel(b.directPayer)
-          : "Paid directly to me"
+        ? receivedDirectLabel(b.directPayer)
         : `Paid to ${payee.name}`,
     placementAgency: b.placementAgency,
     rows: b.rows.map((r) => ({
@@ -152,6 +152,9 @@ export async function downloadReceivedXlsx({ payee, monthStr, tutorName, stateme
       for (const c of [4, 5, 6, 7]) row.getCell(c).numFmt = fmt;
       const rgb = TAG_RGB[r.tone];
       if (rgb) row.getCell(8).font = { color: { argb: argb(rgb) }, bold: r.tone === "unpaid" };
+      if (TAG_FILL[r.tone]) {
+        row.getCell(8).fill = { type: "pattern", pattern: "solid", fgColor: { argb: argb(TAG_FILL[r.tone]) } };
+      }
     }
     ws.addRow([]);
   }
@@ -239,6 +242,9 @@ export async function downloadReceivedPdf({ payee, monthStr, tutorName, statemen
         doc.setTextColor(30, 30, 30);
       }
       doc.text(r.counted != null ? money(r.counted) : "-", colX.counted, y, { align: "right" });
+      if (TAG_FILL[r.tone]) {
+        doc.setFillColor(...TAG_FILL[r.tone]).rect(colX.status - 3, y - 9, right - colX.status + 3, 12, "F");
+      }
       doc.setTextColor(...(TAG_RGB[r.tone] ?? [60, 60, 60]));
       doc.text(safe(r.status), colX.status, y);
       y += 13;

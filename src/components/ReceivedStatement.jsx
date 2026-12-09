@@ -1,5 +1,5 @@
 import { formatSGD } from "../lib/paymentNotice";
-import { directPayerLabel } from "../lib/statement";
+import { receivedDirectLabel } from "../lib/statement";
 
 function fmtDay(iso) {
   const [y, m, d] = iso.split("-").map(Number);
@@ -7,8 +7,8 @@ function fmtDay(iso) {
 }
 
 const TAG_CLASS = {
-  unpaid: "text-red-700",
-  paid_later: "text-amber-700",
+  unpaid: "bg-red-100 text-red-800",
+  paid_later: "bg-amber-100 text-amber-900",
   written_off: "text-gray-500",
   counted: "text-green-700",
   placement: "text-gray-500",
@@ -50,9 +50,7 @@ export default function ReceivedStatement({ payee, statement, onDeleteItem, froz
               </span>
               <span className="text-xs text-gray-600">
                 {b.collectedBy === "me"
-                  ? b.directPayer
-                    ? directPayerLabel(b.directPayer)
-                    : "Paid directly to me"
+                  ? receivedDirectLabel(b.directPayer)
                   : `Paid to ${payee.name}`}
               </span>
             </div>
