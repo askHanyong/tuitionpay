@@ -47,7 +47,7 @@ export default function Statements() {
     const m = searchParams.get("month");
     return m && /^\d{4}-\d{2}$/.test(m) ? m : currentMonthStr();
   });
-  const EMPTY_FORM = { id: null, name: "", share_percent: "80", statement_basis: "taught", received_basis_start: "", shares_placement_fee: false };
+  const EMPTY_FORM = { id: null, name: "", share_percent: "80", statement_basis: "taught", received_basis_start: "", shares_placement_fee: false, payment_company: "", payment_uen: "" };
   const [form, setForm] = useState(EMPTY_FORM);
   const [showForm, setShowForm] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -442,6 +442,8 @@ export default function Statements() {
       statement_basis: p.statement_basis ?? "taught",
       received_basis_start: p.received_basis_start ?? "",
       shares_placement_fee: Boolean(p.shares_placement_fee),
+      payment_company: p.payment_company ?? "",
+      payment_uen: p.payment_uen ?? "",
     });
     setShowForm(true);
   };
@@ -476,6 +478,8 @@ export default function Statements() {
       statement_basis: form.statement_basis,
       received_basis_start: received ? form.received_basis_start : null,
       shares_placement_fee: Boolean(form.shares_placement_fee),
+      payment_company: form.payment_company.trim() || null,
+      payment_uen: form.payment_uen.trim() || null,
     };
     const res = form.id
       ? await supabase.from("payees").update(payload).eq("id", form.id).eq("tutor_id", user.id)
@@ -736,6 +740,25 @@ export default function Statements() {
                   </label>
                 </>
               )}
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-gray-600">Pay-to company (for reminders)</label>
+              <input
+                className={inputClass}
+                value={form.payment_company}
+                onChange={(e) => setForm({ ...form, payment_company: e.target.value })}
+                placeholder="e.g. Lumina Impact Pte Ltd"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-gray-600">UEN</label>
+              <input
+                className={inputClass}
+                value={form.payment_uen}
+                onChange={(e) => setForm({ ...form, payment_uen: e.target.value })}
+                placeholder="e.g. 202514215G"
+              />
+              <p className="mt-1 text-xs text-gray-500">Shown in the Remind message when this agency collects the fee.</p>
             </div>
             <div className="flex items-end gap-2">
               <button

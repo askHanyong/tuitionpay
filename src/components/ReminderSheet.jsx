@@ -9,6 +9,7 @@ import {
   DEFAULT_TEMPLATES,
   STAGES,
   STAGE_LABELS,
+  buildAgencyPaymentBlock,
   buildCombinedPeriod,
   computeReminderStage,
   distinctDayKeys,
@@ -23,7 +24,7 @@ import {
 //  - openNotices: every unpaid notice of this student ([{...cycle, mode, dates}])
 //  - cycle: the notice that was tapped
 //  - logReminders({ notices, stage, channel }) -> { data, error } (writes payment_reminders)
-export default function ReminderSheet({ student, cycle, openNotices, tutor, reminders, todayKey, logReminders, onLogged, onClose, agencyName = null }) {
+export default function ReminderSheet({ student, cycle, openNotices, tutor, reminders, todayKey, logReminders, onLogged, onClose, agencyName = null, agencyPayee = null }) {
   const { showToast } = useToast();
   const several = openNotices.length > 1;
   const [scope, setScope] = useState(several ? "all" : "one");
@@ -44,6 +45,7 @@ export default function ReminderSheet({ student, cycle, openNotices, tutor, remi
     const earliestEnd = list.map((n) => n.period_end).sort()[0];
     return renderTemplate((agencyName ? AGENCY_TEMPLATES : DEFAULT_TEMPLATES)[stage], {
       payee: agencyName ?? "",
+      payment: agencyName ? buildAgencyPaymentBlock({ payee: agencyPayee, studentName: student.name, notices: list }) : "",
       greeting: student.guardian_name?.trim() ? `Hi ${student.guardian_name.trim()}` : "Hi",
       student: student.name,
       period: buildCombinedPeriod(
