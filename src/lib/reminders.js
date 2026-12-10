@@ -1,7 +1,7 @@
 // Payment reminders (spec: today-briefing-and-reminders 4.4, 6.2-6.6).
 // Templates, stage logic and the reminder log. Nothing here sends anything:
 // the app only opens WhatsApp with the text filled in.
-import { monthName } from "./monthClose";
+import { monthLabel, monthName } from "./monthClose";
 import { sgtDateKey } from "../utils/sgt";
 
 export const STAGES = ["first", "followup", "overdue"];
@@ -40,19 +40,22 @@ export const AGENCY_TEMPLATES = {
 Here is the fee summary for {student}: {period}.
 Amount: {amount}
 {student}'s fees are collected by {payee}, so please make payment to {payee} directly (not to me).
+{payment}
 Thank you!
 — {tutor}`,
   followup: `{greeting}, just a gentle reminder on {student}'s fees for {period}: {amount}.
 Please pay {payee} directly (not to me). If it's already on the way, please ignore this. 🙏
+{payment}
 Thank you!
 — {tutor}`,
   overdue: `{greeting}, hope all is well. I'm following up on {student}'s fees for {period} ({amount}), outstanding since {due_date}.
 These fees are paid to {payee}, not to me. Could you let me know when it will be paid? If anything looks off, happy to go through the lessons together.
+{payment}
 Thank you for your understanding.
 — {tutor}`,
 };
 
-const KNOWN = ["greeting", "student", "period", "amount", "due_date", "paynow", "link", "tutor", "payee"];
+const KNOWN = ["greeting", "student", "period", "amount", "due_date", "paynow", "link", "tutor", "payee", "payment"];
 
 // A line containing a known placeholder whose value is empty is dropped entirely.
 // Then placeholders are replaced, 3+ newlines collapse, unknown {words} stay.
@@ -102,6 +105,30 @@ export function buildCombinedPeriod(notices) {
   }
   for (const n of others) parts.push(buildPeriodPhrase(n));
   return parts.join("; ");
+}
+
+// ── Agency payment block ─────────────────────────────────────────────────────
+// Months (e.g. "November 2026") of the unpaid lessons, in order. Falls back to the notice period.
+export function reminderMonths(notices) {
+  const months = new Set();
+  for (const n of notices) {
+    const dates = n.dates?.length ? n.dates : [n.period_start ?? n.periodStart].filter(Boolean);
+    for (const d of dates) months.add(String(d).slice(0, 7));
+  }
+  return [...months].sort().map((m) => monthLabel(m));
+}
+
+// Payee-held details: payment_company / payment_uen. Returns "" when the payee has none
+// (the template line is then dropped). Reference = "<student> <Month YYYY>[, <Month YYYY>]".
+export function buildAgencyPaymentBlock({ payee, studentName, notices }) {
+  const company = payee?.payment_company?.trim();
+  const uen = payee?.payment_uen?.trim();
+  if (!company && !uen) return "";
+  const lines = ["Please pay to:"];
+  if (company) lines.push(`Company name: ${company}`);
+  if (uen) lines.push(`UEN: ${uen}`);
+  lines.push(`Reference: ${studentName} ${reminderMonths(notices).join(", ")}`.trim());
+  return lines.join("\n");
 }
 
 // ── Matching and stage (6.2) ─────────────────────────────────────────────────

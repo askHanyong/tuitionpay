@@ -375,7 +375,7 @@ export default function Dashboard() {
         .lte("lesson_date", todayKey())
         .order("lesson_date", { ascending: true })
         .order("lesson_time", { ascending: true }),
-      supabase.from("payees").select("id, name").eq("tutor_id", user.id),
+      supabase.from("payees").select("id, name, payment_company, payment_uen").eq("tutor_id", user.id),
     ]);
     const nonDeletedStudents = (studentsData ?? []).filter((s) => !s.deleted_at);
     const archivedStudentIds = new Set(
@@ -2304,6 +2304,7 @@ export default function Dashboard() {
           cycle={reminderSheet.cycle}
           openNotices={reminderSheet.openNotices}
           tutor={reminderSheet.tutor}
+          agencyPayee={payees.find((p) => p.id === reminderSheet.student?.payee_id) ?? null}
           agencyName={isAgencyCollected(reminderSheet.student) ? (payeeNameOf(reminderSheet.student) ?? "the agency") : null}
           reminders={reminders}
           todayKey={reminderTodayKey}
