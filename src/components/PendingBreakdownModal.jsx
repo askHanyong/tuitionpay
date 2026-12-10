@@ -112,7 +112,7 @@ export default function PendingBreakdownModal({
                         {row.collectorName ? `Agency collects · ${row.collectorName}` : "Agency collects"}
                       </span>
                     )}
-                    {row.type === "cycle" && row.student && row.collector !== "agency" && row.amount > 0 && (
+                    {row.type === "cycle" && row.student && row.amount > 0 && (
                       <button
                         onClick={() => onRemind(row.student, row.cycle)}
                         disabled={remindingStudentId === row.studentId}
