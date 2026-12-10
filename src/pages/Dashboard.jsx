@@ -60,9 +60,12 @@ const STALLED_CYCLE_THRESHOLD_DAYS = 21;
 // Update this in one place to ship a new "What's new" banner -- bumping
 // the id makes it reappear for everyone even if they dismissed a past one.
 const ANNOUNCEMENT = {
-  id: "whats-new-2026-12-month-close",
-  headline: "What's New in ChopeAndPay",
+  id: "whats-new-2026-12-09",
+  headline: "What's New in ChopeAndPay · 9 Dec 2026",
   bullets: [
+    "🏢 Agency statements by money received — If you claim from an agency each month, your statement can now count the money actually received that month, not just lessons taught. Payments to the agency and payments made directly to you are both included, and placement fees can be shared. Anything unpaid or paid late carries into next month automatically. Download as PDF or Excel. Set it up under Payments → Agency statements → Edit payee.",
+    "📅 Pick the date a payment came in — \"Mark as paid\" now lets you choose the actual payment date, so a late click doesn't land in the wrong month. Already marked one? Use \"Edit paid date\".",
+    "✅ Fewer billing slip-ups — \"Bill now\" checks for lessons not yet marked done and asks before leaving them out. Deleting a lesson that's on a paid notice now warns you first, and lessons on a sent agency statement can't be deleted.",
     "🔒 Month-end close — once a month is over, close it to lock in your figures. You'll get a warning if you change a closed month, and the year-end report uses your closed months. Open Month-end close from the Payments page.",
     "💸 Write off unpaid amounts — use the new Write off button on the Payments page to remove amounts you won't collect. It won't count as Collected. Undo anytime from the Written off section.",
     "📋 Pending now includes archived and deleted students — money they owe still shows up under Pending so you can write it off. Find their cycles on the Payments page.",
