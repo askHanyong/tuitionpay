@@ -117,7 +117,7 @@ export function buildBriefing({
   // ── Summary sentence: first three parts that apply (4.1) ──
   const parts = [];
   if (n === 0) parts.push(`No ${lessons} today.`);
-  else if (done === n) parts.push(`All ${n} ${lessons} done today.`);
+  else if (done === n) parts.push(n === 1 ? `Your 1 ${lesson} today is done.` : `All ${n} ${lessons} done today.`);
   else parts.push(`${n} ${word(n)} today${next?.lesson_time ? `, first at ${formatTime(next.lesson_time)}` : ""}.`);
   if (f > 0) parts.push(`${owedText}.`);
   if (bookingCount > 0) parts.push(`${bookingCount} booking ${plural(bookingCount, "request is", "requests are")} waiting.`);
