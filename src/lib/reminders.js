@@ -33,7 +33,26 @@ Thank you for your understanding.
 — {tutor}`,
 };
 
-const KNOWN = ["greeting", "student", "period", "amount", "due_date", "paynow", "link", "tutor"];
+// When the agency collects the fee, the parent pays the agency, not the tutor: no PayNow
+// line and no payment link (that page tells parents to PayNow the tutor).
+export const AGENCY_TEMPLATES = {
+  first: `{greeting}, hope you're doing well! 😊
+Here is the fee summary for {student}: {period}.
+Amount: {amount}
+{student}'s fees are collected by {payee}, so please make payment to {payee} directly (not to me).
+Thank you!
+— {tutor}`,
+  followup: `{greeting}, just a gentle reminder on {student}'s fees for {period}: {amount}.
+Please pay {payee} directly (not to me). If it's already on the way, please ignore this. 🙏
+Thank you!
+— {tutor}`,
+  overdue: `{greeting}, hope all is well. I'm following up on {student}'s fees for {period} ({amount}), outstanding since {due_date}.
+These fees are paid to {payee}, not to me. Could you let me know when it will be paid? If anything looks off, happy to go through the lessons together.
+Thank you for your understanding.
+— {tutor}`,
+};
+
+const KNOWN = ["greeting", "student", "period", "amount", "due_date", "paynow", "link", "tutor", "payee"];
 
 // A line containing a known placeholder whose value is empty is dropped entirely.
 // Then placeholders are replaced, 3+ newlines collapse, unknown {words} stay.

@@ -5,6 +5,7 @@ import { formatSGD } from "../lib/paymentNotice";
 import { formatDate } from "../utils/dateFormat";
 import { buildPaymentSummaryUrl, buildWhatsAppLink, normalizeWhatsAppNumber } from "../lib/whatsapp";
 import {
+  AGENCY_TEMPLATES,
   DEFAULT_TEMPLATES,
   STAGES,
   STAGE_LABELS,
@@ -22,7 +23,7 @@ import {
 //  - openNotices: every unpaid notice of this student ([{...cycle, mode, dates}])
 //  - cycle: the notice that was tapped
 //  - logReminders({ notices, stage, channel }) -> { data, error } (writes payment_reminders)
-export default function ReminderSheet({ student, cycle, openNotices, tutor, reminders, todayKey, logReminders, onLogged, onClose }) {
+export default function ReminderSheet({ student, cycle, openNotices, tutor, reminders, todayKey, logReminders, onLogged, onClose, agencyName = null }) {
   const { showToast } = useToast();
   const several = openNotices.length > 1;
   const [scope, setScope] = useState(several ? "all" : "one");
@@ -41,7 +42,8 @@ export default function ReminderSheet({ student, cycle, openNotices, tutor, remi
   const family = student.guardian_name?.trim() ? student.guardian_name.trim() : `${student.name}'s family`;
   const draftFor = (stage, list) => {
     const earliestEnd = list.map((n) => n.period_end).sort()[0];
-    return renderTemplate(DEFAULT_TEMPLATES[stage], {
+    return renderTemplate((agencyName ? AGENCY_TEMPLATES : DEFAULT_TEMPLATES)[stage], {
+      payee: agencyName ?? "",
       greeting: student.guardian_name?.trim() ? `Hi ${student.guardian_name.trim()}` : "Hi",
       student: student.name,
       period: buildCombinedPeriod(
@@ -51,8 +53,8 @@ export default function ReminderSheet({ student, cycle, openNotices, tutor, remi
       ),
       amount: formatSGD(list.reduce((s, n) => s + Number(n.amount_due), 0)),
       due_date: earliestEnd ? formatDate(earliestEnd) : "",
-      paynow: tutor?.paynow_number ?? "",
-      link: buildPaymentSummaryUrl(student.payment_token) ?? "",
+      paynow: agencyName ? "" : (tutor?.paynow_number ?? ""),
+      link: agencyName ? "" : (buildPaymentSummaryUrl(student.payment_token) ?? ""),
       tutor: tutor?.full_name || "Your tutor",
     });
   };
@@ -93,7 +95,7 @@ export default function ReminderSheet({ student, cycle, openNotices, tutor, remi
     const when = newestDays === 0 ? "today" : newestDays === 1 ? "yesterday" : "2 days ago";
     notes.push({ key: "recent", text: `You reminded ${family} ${when}. Maybe give it another day or two?` });
   }
-  if (!tutor?.paynow_number) notes.push({ key: "paynow", text: "Your PayNow number isn't set, so it's left out.", link: ["/settings", "Add it in Settings"] });
+  if (!agencyName && !tutor?.paynow_number) notes.push({ key: "paynow", text: "Your PayNow number isn't set, so it's left out.", link: ["/settings", "Add it in Settings"] });
   if (placement) notes.push({ key: "placement", text: `Part of ${student.name}'s early lessons was a placement fee paid to ${student.placement_fee_agency || "the agency"}. Please check the amount before sending.` });
   if (student.deleted_at || student.archived) notes.push({ key: "arch", text: `${student.name} is ${student.deleted_at ? "deleted" : "archived"}. The payment link still works.` });
 

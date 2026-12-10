@@ -1933,24 +1933,23 @@ export default function Dashboard() {
                       </div>
                       {!isPractitioner && student && (
                         <div className="flex flex-wrap items-center gap-2">
-                          {isAgencyCollected(student) ? (
+                          {isAgencyCollected(student) && (
                             <span className="rounded-full bg-gray-100 px-2.5 py-0.5 text-xs text-gray-600">
                               {payeeNameOf(student) ? `Agency collects · ${payeeNameOf(student)}` : "Agency collects"}
                             </span>
-                          ) : (
-                            Number(c.amount_due) > 0 && (
-                              <button
-                                onClick={() => handleRemind(student, c)}
-                                disabled={remindingStudentId === student.id}
-                                className="min-h-11 rounded-md bg-orange-500 px-3 text-xs font-medium text-white transition hover:bg-orange-600 hover:shadow disabled:opacity-60"
-                              >
-                                {remindingStudentId === student.id
-                                  ? "Preparing…"
-                                  : reminderInfo(c)?.reminded
-                                    ? "💬 Remind again"
-                                    : "💬 Remind"}
-                              </button>
-                            )
+                          )}
+                          {Number(c.amount_due) > 0 && (
+                            <button
+                              onClick={() => handleRemind(student, c)}
+                              disabled={remindingStudentId === student.id}
+                              className="min-h-11 rounded-md bg-orange-500 px-3 text-xs font-medium text-white transition hover:bg-orange-600 hover:shadow disabled:opacity-60"
+                            >
+                              {remindingStudentId === student.id
+                                ? "Preparing…"
+                                : reminderInfo(c)?.reminded
+                                  ? "💬 Remind again"
+                                  : "💬 Remind"}
+                            </button>
                           )}
                           <button
                             onClick={() => handleCollectPayment(c.id)}
@@ -2305,6 +2304,7 @@ export default function Dashboard() {
           cycle={reminderSheet.cycle}
           openNotices={reminderSheet.openNotices}
           tutor={reminderSheet.tutor}
+          agencyName={isAgencyCollected(reminderSheet.student) ? (payeeNameOf(reminderSheet.student) ?? "the agency") : null}
           reminders={reminders}
           todayKey={reminderTodayKey}
           logReminders={({ notices, stage, channel }) =>
