@@ -23,6 +23,8 @@ import { SYLLABUS_OPTIONS, normalizeSyllabus } from "../lib/lessonTopics";
 import { lessonAmount } from "../lib/paymentMode";
 import ArchiveDeletePromptModal from "../components/ArchiveDeletePromptModal";
 import PracticeBadge from "../components/PracticeBadge";
+import SchoolExamLine from "../components/SchoolExamLine";
+import { examCountdown, examDateToMonthInput, examMonthToDate } from "../lib/examMonth";
 import PracticeToggle from "../components/PracticeToggle";
 
 const emptySubjectRow = () => ({
@@ -58,6 +60,8 @@ const emptyForm = {
   guardian_name: "",
   guardian_relationship: "",
   guardian_contact: "",
+  school: "",
+  final_exam_month: "",
   payee_id: "",
   is_practice: false,
   fee_collected_by: "payee",
@@ -477,6 +481,8 @@ export default function Students() {
       guardian_name: student.guardian_name ?? "",
       guardian_relationship: student.guardian_relationship ?? "",
       guardian_contact: student.guardian_contact ?? "",
+      school: student.school ?? "",
+      final_exam_month: examDateToMonthInput(student.final_exam_month),
       payee_id: student.payee_id ?? "",
       is_practice: Boolean(student.is_practice),
       fee_collected_by: student.fee_collected_by ?? "payee",
@@ -633,6 +639,8 @@ export default function Students() {
       guardian_name: (form.guardian_name ?? "").trim() || null,
       guardian_relationship: form.guardian_relationship || null,
       guardian_contact: (form.guardian_contact ?? "").trim() || null,
+      school: (form.school ?? "").trim() || null,
+      final_exam_month: examMonthToDate(form.final_exam_month),
       ...(isPractitioner
         ? {}
         : {
@@ -1328,6 +1336,33 @@ export default function Students() {
           </div>
         )}
 
+        {!isPractitioner && (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-sm font-medium text-gray-700">School (optional)</label>
+              <input
+                type="text"
+                value={form.school ?? ""}
+                onChange={(e) => setForm({ ...form, school: e.target.value })}
+                placeholder="e.g. ACS (Independent)"
+                className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-[#5ecfaa] focus:outline-none focus:ring-1 focus:ring-[#5ecfaa]"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-sm font-medium text-gray-700">Final exam (optional)</label>
+              <input
+                type="month"
+                value={form.final_exam_month ?? ""}
+                onChange={(e) => setForm({ ...form, final_exam_month: e.target.value })}
+                className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-[#5ecfaa] focus:outline-none focus:ring-1 focus:ring-[#5ecfaa]"
+              />
+              {examCountdown(examMonthToDate(form.final_exam_month)) && (
+                <p className="mt-1 text-xs text-gray-500">{examCountdown(examMonthToDate(form.final_exam_month))}</p>
+              )}
+            </div>
+          </div>
+        )}
+
         <div>
           <label className="mb-1 block text-sm font-medium text-gray-700">
             Home address (optional)
@@ -1759,6 +1794,7 @@ export default function Students() {
                           {s.name}
                         </Link>
                         {s.is_practice && <PracticeBadge className="ml-2" />}
+                        <SchoolExamLine student={s} />
                         {isPractitioner && (
                           <p className="text-xs text-gray-500">
                             {companies.find((c) => c.id === s.company_id)?.name ?? "—"}
@@ -1874,6 +1910,7 @@ export default function Students() {
                                 {s.name}
                               </Link>
                               {s.is_practice && <PracticeBadge className="ml-2" />}
+                              <SchoolExamLine student={s} />
                               {isPractitioner && (
                                 <p className="text-xs text-gray-500">
                                   {companies.find((c) => c.id === s.company_id)?.name ?? "—"}

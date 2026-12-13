@@ -26,6 +26,7 @@ import MessagePreviewModal from "../components/MessagePreviewModal";
 import ProgressReportModal from "../components/ProgressReportModal";
 import ArchiveDeletePromptModal from "../components/ArchiveDeletePromptModal";
 import PracticeBadge from "../components/PracticeBadge";
+import SchoolExamLine from "../components/SchoolExamLine";
 import PracticeToggle from "../components/PracticeToggle";
 
 export default function StudentProfile() {
@@ -605,6 +606,7 @@ export default function StudentProfile() {
                 </>
               )}
             </p>
+            {!isPractitioner && <SchoolExamLine student={student} className="mt-1 text-sm text-gray-600" />}
             {student.address && (
               <p className="mt-1 flex flex-wrap items-center gap-x-2 text-sm text-gray-600">
                 <span>📍 {student.address}</span>
