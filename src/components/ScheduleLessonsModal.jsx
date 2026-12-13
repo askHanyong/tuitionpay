@@ -1,360 +1,255 @@
+import { useEffect, useMemo, useState } from "react";
 import { useConfirmDialog } from "../hooks/useConfirmDialog";
-import { assertLessonsNotOnSentStatement, confirmDeleteOnSettledNotice, friendlyLessonDeleteMessage } from "../lib/lessonDelete";
-import { useEffect, useState } from "react";
 import { supabase } from "../lib/supabase";
-import { completedLessonDates, confirmClosedMonthChange } from "../lib/closedMonths";
+import { loadClosedMonths } from "../lib/closedMonths";
+import { monthLabelFromStr } from "../lib/statement";
+import { sgtTodayKey } from "../lib/monthClose";
 import { useAuth } from "../contexts/AuthContext";
 import { useToast } from "../contexts/ToastContext";
 import { useTerms } from "../contexts/TerminologyContext";
-import { toDateKey } from "../lib/date";
 import { formatDate } from "../utils/dateFormat";
 import {
-  createCalendarEvent,
-  getValidAccessToken,
-} from "../lib/googleCalendar";
+  WEEKDAYS,
+  closedMonthCheck,
+  findOverlap,
+  generateSlotDates,
+  holidayName,
+  isDateKey,
+  isPastDate,
+  monthBounds,
+  validateSlots,
+  weekdayIndex,
+} from "../lib/scheduleMonth";
+import {
+  buildLessonRow,
+  getTutorGoogleTokens,
+  googleSlotBusy,
+  pushLessonToCalendar,
+  resolveDefaults,
+} from "../lib/lessonScheduling";
 
-const WEEKDAYS = [
-  "Monday",
-  "Tuesday",
-  "Wednesday",
-  "Thursday",
-  "Friday",
-  "Saturday",
-  "Sunday",
-];
+const inputClass =
+  "w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-[#5ecfaa] focus:outline-none focus:ring-1 focus:ring-[#5ecfaa]";
 
-function formatDateWithDay(dateKey, time) {
-  const d = new Date(`${dateKey}T00:00:00`);
-  const dayName = d.toLocaleDateString("en-SG", { weekday: "short" });
-  const timeLabel = formatTimeLabel(time);
-  return `${dayName}, ${formatDate(dateKey)}${timeLabel ? `  ${timeLabel}` : ""}`;
-}
-
-function formatTimeLabel(time) {
+const timeLabel = (time) => {
   if (!time) return "";
-  const [hStr, mStr] = time.split(":");
-  let hour = Number(hStr);
-  const period = hour >= 12 ? "pm" : "am";
-  hour = hour % 12 || 12;
-  return `${hour}:${(mStr ?? "00").padStart(2, "0")}${period}`;
-}
+  const [h, m] = time.split(":");
+  const hour = Number(h);
+  return `${hour % 12 || 12}:${(m ?? "00").padStart(2, "0")}${hour >= 12 ? "pm" : "am"}`;
+};
+const dayLabel = (date) => {
+  const idx = weekdayIndex(date);
+  return idx === null ? date : `${WEEKDAYS[idx].slice(0, 3)}, ${formatDate(date)}`;
+};
+const hoursLabel = (minutes) => `${Number((minutes / 60).toFixed(2))}h`;
 
-const todayKey = () => toDateKey(new Date());
+const itemKey = (i) => `${i.date}|${i.time}`;
 
-function nextOccurrence(dayName, from = new Date()) {
-  const targetJsDay = (WEEKDAYS.indexOf(dayName) + 1) % 7; // Monday=1 ... Sunday=0
-  const d = new Date(from);
-  d.setDate(d.getDate() + ((targetJsDay - d.getDay() + 7) % 7));
-  return toDateKey(d);
-}
-
-function addDays(dateKey, days) {
-  const d = new Date(`${dateKey}T00:00:00`);
-  d.setDate(d.getDate() + days);
-  return toDateKey(d);
-}
-
-function generateOccurrences({ startDate, endDate, frequency }) {
-  if (!startDate || !endDate || startDate > endDate) return [];
-  const stepDays = frequency === "fortnightly" ? 14 : 7;
-  const dates = [];
-  let cur = startDate;
-  while (cur <= endDate) {
-    dates.push(cur);
-    cur = addDays(cur, stepDays);
-  }
-  return dates;
-}
-
-function generateOccurrencesByCount({ startDate, frequency, count }) {
-  if (!startDate || !count || count < 1) return [];
-  const stepDays = frequency === "fortnightly" ? 14 : 7;
-  const dates = [];
-  let cur = startDate;
-  for (let i = 0; i < count; i++) {
-    dates.push(cur);
-    cur = addDays(cur, stepDays);
-  }
-  return dates;
-}
-
-export default function ScheduleLessonsModal({
-  student,
-  onClose,
-  onScheduled,
-}) {
+// Props: student (optional) and/or students (optional list: shows a student picker, used by the
+// Calendar header button). onScheduled runs after lessons are saved.
+export default function ScheduleLessonsModal({ student: studentProp = null, students = null, onClose, onScheduled }) {
   const { user } = useAuth();
   const [choose, confirmDialog] = useConfirmDialog();
   const { showToast } = useToast();
   const terms = useTerms();
-  const [dayOfWeek, setDayOfWeek] = useState(WEEKDAYS[0]);
-  const [time, setTime] = useState("09:00");
-  const [frequency, setFrequency] = useState("weekly");
-  const [startDate, setStartDate] = useState(() => nextOccurrence(WEEKDAYS[0]));
-  const [endMode, setEndMode] = useState("count"); // "count" | "date"
-  const [occurrenceCount, setOccurrenceCount] = useState(10);
-  const [endDate, setEndDate] = useState("");
-  const [preview, setPreview] = useState(null);
-  const [loadingPreview, setLoadingPreview] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState(null);
+
+  const [student, setStudent] = useState(studentProp);
   const [subjects, setSubjects] = useState([]);
   const [subjectId, setSubjectId] = useState("");
+  // One entry per weekday: { on, time, hours } (hours "" = use the default duration)
+  const [slotState, setSlotState] = useState(() =>
+    Object.fromEntries(WEEKDAYS.map((d, i) => [d, { on: i === 0, time: "09:00", hours: "" }])),
+  );
+  const [frequency, setFrequency] = useState("weekly");
+  const [rangeMode, setRangeMode] = useState("month"); // "month" | "count" | "date"
+  const [month, setMonth] = useState(() => sgtTodayKey().slice(0, 7));
+  const [startDate, setStartDate] = useState(() => sgtTodayKey());
+  const [occurrenceCount, setOccurrenceCount] = useState(10);
+  const [endDate, setEndDate] = useState("");
+
+  const [step, setStep] = useState("form"); // "form" | "preview" | "result"
+  const [preview, setPreview] = useState([]);
+  const [checking, setChecking] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState(null);
+  const [result, setResult] = useState(null); // { created, failed: [{lesson}] }
+  const [retrying, setRetrying] = useState(false);
 
   useEffect(() => {
-    const loadSubjects = async () => {
+    if (!student?.id || !user?.id) return undefined;
+    let cancelled = false;
+    (async () => {
       const { data } = await supabase
         .from("student_subjects")
         .select("*")
         .eq("student_id", student.id)
         .eq("tutor_id", user.id)
         .order("created_at", { ascending: true });
+      if (cancelled) return;
       setSubjects(data ?? []);
       setSubjectId(data?.[0]?.id ?? "");
+    })();
+    return () => {
+      cancelled = true;
     };
-    loadSubjects();
-  }, [student.id, user.id]);
+  }, [student?.id, user?.id]);
 
-  const selectedSubject = subjects.find((s) => s.id === subjectId);
-  const durationHours =
-    selectedSubject?.lesson_duration_hours ?? student.lesson_duration_hours;
-  const rate = selectedSubject?.hourly_rate ?? student.hourly_rate;
-  const subjectText = selectedSubject?.subject ?? student.subject;
+  const subject = subjects.find((s) => s.id === subjectId) ?? null;
+  const defaults = resolveDefaults(student, subject);
+  const defaultHours = defaults.durationHours == null ? "" : Number(defaults.durationHours);
 
-  const handleDayChange = (value) => {
-    setDayOfWeek(value);
-    setStartDate(nextOccurrence(value));
-  };
+  const slots = useMemo(
+    () =>
+      WEEKDAYS.filter((d) => slotState[d].on).map((d) => ({
+        day: d,
+        time: slotState[d].time,
+        hours: slotState[d].hours !== "" ? slotState[d].hours : defaultHours,
+      })),
+    [slotState, defaultHours],
+  );
 
-  const buildRow = (date) => ({
-    tutor_id: user.id,
-    student_id: student.id,
-    student_subject_id: subjectId || null,
-    subject: subjectText ?? null,
-    lesson_date: date,
-    lesson_time: time || null,
-    duration_minutes: Math.round(Number(durationHours) * 60),
-    rate: rate ?? null,
-    rate_type: selectedSubject?.rate_type ?? "hourly",
-    lesson_mode: "f2f",
-    status: date > todayKey() ? "scheduled" : "completed",
-    is_completed: false,
-    student_name_snapshot: student.name ?? null,
-  });
+  const setSlot = (day, patch) => setSlotState((s) => ({ ...s, [day]: { ...s[day], ...patch } }));
 
-  const getTutorGoogleTokens = async () => {
-    const { data: tutor } = await supabase
-      .from("tutors")
-      .select("google_calendar_tokens")
-      .eq("id", user.id)
-      .single();
-    return tutor?.google_calendar_tokens ?? null;
-  };
-
-  // Fetches tokens fresh from Supabase each time so that if Google refreshes
-  // (rotates) the token mid-batch, later lessons in the loop still get a valid
-  // token rather than reusing a stale object from before the loop started.
-  const pushLessonToGoogleCalendar = async (lesson) => {
-    const tokens = await getTutorGoogleTokens();
-    if (!tokens?.access_token) return { ok: false, reason: "not connected" };
-
-    // lesson_time from Supabase is "HH:MM:SS"; slice to "HH:MM" before
-    // appending ":00" to avoid producing the invalid string "HH:MM:SS:00".
-    const timeStr = (lesson.lesson_time ?? "09:00").slice(0, 5);
-    const startStr = `${lesson.lesson_date}T${timeStr}:00+08:00`;
-    const startMs = new Date(startStr).getTime();
-    const endMs = startMs + lesson.duration_minutes * 60000;
-    const endStr = new Date(endMs + 8 * 3600000).toISOString().slice(0, 19) + "+08:00";
-
-    const attempt = async () => {
-      const accessToken = await getValidAccessToken(user.id, tokens);
-      const event = await createCalendarEvent(accessToken, {
-        summary: `${student.name} — ${subjectText || "Lesson"}`,
-        description: `Lesson for ${student.name}`,
-        location: student.address || undefined,
-        start: startStr,
-        end: endStr,
-      });
-      await supabase
-        .from("lessons")
-        .update({ google_event_id: event.id })
-        .eq("id", lesson.id)
-        .eq("tutor_id", user.id);
-    };
-
-    try {
-      await attempt();
-      return { ok: true };
-    } catch {
-      try {
-        await attempt();
-        return { ok: true };
-      } catch (err2) {
-        console.error(
-          `Calendar sync failed for lesson ${lesson.lesson_date}:`,
-          err2,
-        );
-        return { ok: false, reason: err2?.message ?? "unknown error" };
-      }
-    }
-  };
+  const monthRange = monthBounds(month);
 
   const handlePreview = async () => {
     setError(null);
-    if (durationHours == null) {
-      setError(
-        `Set this ${terms.student.toLowerCase()}'s ${terms.lesson.toLowerCase()} duration in their profile before scheduling.`,
-      );
-      return;
-    }
-    if (!startDate) {
-      setError("Pick a start date.");
-      return;
-    }
+    if (!student) return setError(`Pick a ${terms.student.toLowerCase()} first.`);
+    const slotError = validateSlots(slots);
+    if (slotError) return setError(slotError);
 
-    let dates;
-    if (endMode === "count") {
-      if (!occurrenceCount || occurrenceCount < 1) {
-        setError(`Enter how many ${terms.lessons.toLowerCase()} to schedule.`);
-        return;
-      }
-      dates = generateOccurrencesByCount({
-        startDate,
-        frequency,
-        count: occurrenceCount,
-      });
+    let gen;
+    if (rangeMode === "month") {
+      if (!monthRange) return setError("Pick a month and year.");
+      gen = { startDate: monthRange.start, endDate: monthRange.end };
+    } else if (rangeMode === "count") {
+      if (!isDateKey(startDate)) return setError("Pick a start date.");
+      if (!(Number(occurrenceCount) >= 1)) return setError(`Enter how many ${terms.lessons.toLowerCase()} to schedule.`);
+      gen = { startDate, count: Number(occurrenceCount) };
     } else {
-      if (!endDate) {
-        setError("Pick an end date.");
-        return;
-      }
-      if (endDate < startDate) {
-        setError("End date must be on or after the start date.");
-        return;
-      }
-      dates = generateOccurrences({ startDate, endDate, frequency });
+      if (!isDateKey(startDate)) return setError("Pick a start date.");
+      if (!isDateKey(endDate)) return setError("Pick an end date.");
+      if (endDate < startDate) return setError("End date must be on or after the start date.");
+      gen = { startDate, endDate };
     }
+    const dates = generateSlotDates({ ...gen, slots, frequency });
+    if (dates.length === 0) return setError(`No ${terms.lessons.toLowerCase()} fall in that range.`);
 
-    setLoadingPreview(true);
-    const { data: existing, error: lookupError } = await supabase
-      .from("lessons")
-      .select("id, lesson_date")
-      .eq("tutor_id", user.id)
-      .eq("student_id", student.id)
-      .in("lesson_date", dates);
-    setLoadingPreview(false);
-    if (lookupError) {
-      setError(lookupError.message);
-      return;
+    setChecking(true);
+    try {
+      // Closed months: block (also when the list cannot be read).
+      const closed = closedMonthCheck(
+        dates.map((d) => d.date),
+        await loadClosedMonths(user.id),
+      );
+      if (closed.unknown) {
+        return setError("Couldn't check whether these months are closed, so nothing was scheduled. Please try again.");
+      }
+      if (closed.months.length > 0) {
+        return setError(
+          `${closed.months.map(monthLabelFromStr).join(", ")} ${closed.months.length === 1 ? "is" : "are"} closed, so ${terms.lessons.toLowerCase()} can't be added there. Reopen it in Month-end close first, or pick other dates.`,
+        );
+      }
+
+      const first = dates[0].date;
+      const last = dates[dates.length - 1].date;
+      const { data: around, error: lookupError } = await supabase
+        .from("lessons")
+        .select("id, student_id, lesson_date, lesson_time, duration_minutes, student_name_snapshot")
+        .eq("tutor_id", user.id)
+        .gte("lesson_date", first)
+        .lte("lesson_date", last);
+      if (lookupError) return setError(lookupError.message);
+      const lessonsAround = around ?? [];
+      const mine = new Set(lessonsAround.filter((l) => l.student_id === student.id).map((l) => l.lesson_date));
+      const others = lessonsAround.filter((l) => l.student_id !== student.id);
+      const today = sgtTodayKey();
+
+      const items = dates.map((d) => {
+        const already = mine.has(d.date);
+        const clash = already ? null : findOverlap(d, others);
+        const past = isPastDate(d.date, today);
+        return {
+          ...d,
+          already,
+          clash: clash ? `${clash.student_name_snapshot || "another lesson"} ${timeLabel(clash.lesson_time?.slice(0, 5))}` : null,
+          past,
+          holiday: holidayName(d.date),
+          googleBusy: null,
+          // Unticked by default: already scheduled, clashes, past dates.
+          selected: !already && !clash && !past,
+        };
+      });
+      setPreview(items);
+      setStep("preview");
+
+      // Google Calendar clashes: warning only, rows stay ticked. Runs after the list is shown.
+      const tokens = await getTutorGoogleTokens(user.id).catch(() => null);
+      if (tokens?.access_token) {
+        for (const it of items) {
+          if (it.already || it.past) continue;
+          const busy = await googleSlotBusy({ userId: user.id, date: it.date, time: it.time, durationMinutes: it.durationMinutes });
+          if (busy) setPreview((prev) => prev.map((p) => (itemKey(p) === itemKey(it) ? { ...p, googleBusy: true } : p)));
+        }
+      }
+    } finally {
+      setChecking(false);
     }
-    const existingByDate = new Map(
-      (existing ?? []).map((l) => [l.lesson_date, l]),
-    );
-    setPreview(
-      dates.map((date) => ({
-        date,
-        conflict: existingByDate.get(date) ?? null,
-        action: "skip",
-        excluded: false,
-      })),
-    );
   };
 
-  const setConflictAction = (date, action) => {
-    setPreview((prev) =>
-      prev.map((item) => (item.date === date ? { ...item, action } : item)),
-    );
-  };
+  const toggle = (key) =>
+    setPreview((prev) => prev.map((p) => (itemKey(p) === key && !p.already ? { ...p, selected: !p.selected } : p)));
 
-  const toggleExcluded = (date) => {
-    setPreview((prev) =>
-      prev.map((item) =>
-        item.date === date ? { ...item, excluded: !item.excluded } : item,
-      ),
-    );
+  const chosen = preview.filter((p) => p.selected && !p.already);
+
+  const syncLessons = async (lessons) => {
+    const failed = [];
+    for (const lesson of lessons) {
+      const r = await pushLessonToCalendar({ userId: user.id, student, subjectText: lesson.subject, lesson });
+      if (!r.ok && r.reason !== "not connected") failed.push(lesson);
+    }
+    return failed;
   };
 
   const handleConfirm = async () => {
     setSaving(true);
     setError(null);
     try {
-      const toDelete = [];
-      const toInsert = [];
-      for (const item of preview) {
-        if (item.excluded) continue;
-        if (item.conflict) {
-          if (item.action === "replace") {
-            toDelete.push(item.conflict.id);
-            toInsert.push(buildRow(item.date));
-          }
-        } else {
-          toInsert.push(buildRow(item.date));
-        }
-      }
-      if (toDelete.length && !(await confirmClosedMonthChange({ tutorId: user.id, kind: "lesson", dateKeys: () => completedLessonDates(user.id, toDelete) }))) return;
-      if (
-        toDelete.length &&
-        !(await confirmDeleteOnSettledNotice({
-          tutorId: user.id,
-          lessonIds: toDelete,
-          ask: async (body) =>
-            (await choose({
-              title: "Replace these lessons?",
-              body,
-              actions: [{ key: "ok", label: "Delete anyway", danger: true }],
-            })) === "ok",
-        }))
-      ) return;
-      if (toDelete.length) {
-        await assertLessonsNotOnSentStatement(user.id, toDelete); // friendly message
-        const { error } = await supabase
-          .from("lessons")
-          .delete()
-          .in("id", toDelete)
-          .eq("tutor_id", user.id);
-        if (error) throw new Error(await friendlyLessonDeleteMessage(error, user.id, toDelete));
-      }
-      let inserted = [];
-      if (toInsert.length) {
-        const { data, error } = await supabase
-          .from("lessons")
-          .insert(toInsert)
-          .select();
-        if (error) throw error;
-        inserted = data ?? [];
-      }
-
-      if (inserted.length) {
-        // Check once whether Google Calendar is connected before looping.
-        // Each pushLessonToGoogleCalendar call fetches its own fresh tokens
-        // internally — this check is just to skip the loop entirely when
-        // Google Calendar hasn't been connected.
-        const tokens = await getTutorGoogleTokens();
-        if (tokens?.access_token) {
-          const failedDates = [];
-          for (const lesson of inserted) {
-            const result = await pushLessonToGoogleCalendar(lesson);
-            if (!result.ok) failedDates.push(lesson.lesson_date);
-          }
-          if (failedDates.length > 0) {
-            const dateList = failedDates
-              .map((d) => new Date(`${d}T00:00:00`).toLocaleDateString("en-SG", { day: "numeric", month: "short" }))
-              .join(", ");
-            showToast(
-              `${terms.lessons} saved, but ${failedDates.length} failed to sync to Google Calendar: ${dateList}. Try reconnecting Google Calendar in Settings if this keeps happening.`,
-              "error",
-            );
-          }
-        }
-      }
-
-      showToast(
-        inserted.length
-          ? `✅ ${inserted.length} ${inserted.length === 1 ? terms.lesson.toLowerCase() : terms.lessons.toLowerCase()} scheduled successfully.`
-          : `No ${terms.lessons.toLowerCase()} were scheduled.`,
+      const closed = closedMonthCheck(
+        chosen.map((c) => c.date),
+        await loadClosedMonths(user.id),
       );
+      if (closed.unknown) return setError("Couldn't check whether these months are closed, so nothing was scheduled. Please try again.");
+      if (closed.months.length > 0) {
+        return setError(`${closed.months.map(monthLabelFromStr).join(", ")} is closed, so nothing was scheduled.`);
+      }
+      const pastChosen = chosen.filter((c) => c.past);
+      if (pastChosen.length > 0) {
+        const ok = await choose({
+          title: "Log past dates as done?",
+          body: `${pastChosen.length} of these ${pastChosen.length === 1 ? "date is" : "dates are"} in the past. ${pastChosen.length === 1 ? "It" : "They"} will be saved as completed ${terms.lessons.toLowerCase()} and count toward billing, the same as adding a past ${terms.lesson.toLowerCase()}.`,
+          actions: [{ key: "ok", label: "Log them as done" }],
+        });
+        if (ok !== "ok") return;
+      }
+      const today = sgtTodayKey();
+      const rows = chosen.map((c) =>
+        buildLessonRow({ tutorId: user.id, student, subject, date: c.date, time: c.time, durationMinutes: c.durationMinutes, today }),
+      );
+      // One insert: all lessons are saved, or none are.
+      const { data, error: insertError } = await supabase.from("lessons").insert(rows).select();
+      if (insertError) throw insertError;
+      const inserted = data ?? [];
       onScheduled?.();
-      onClose();
+
+      const failed = await syncLessons(inserted);
+      setResult({ created: inserted.length, failed });
+      if (failed.length === 0) {
+        showToast(`✅ ${inserted.length} ${inserted.length === 1 ? terms.lesson.toLowerCase() : terms.lessons.toLowerCase()} scheduled.`);
+        onClose();
+      } else {
+        setStep("result");
+      }
     } catch (err) {
       setError(err.message);
       showToast(err.message, "error");
@@ -363,302 +258,283 @@ export default function ScheduleLessonsModal({
     }
   };
 
-  const conflictCount = preview?.filter((p) => p.conflict).length ?? 0;
-  const createCount =
-    preview?.filter(
-      (p) => !p.excluded && (!p.conflict || p.action === "replace"),
-    ).length ?? 0;
+  const handleRetry = async () => {
+    setRetrying(true);
+    try {
+      // Only lessons that still have no calendar event.
+      const failed = await syncLessons(result.failed);
+      setResult((r) => ({ ...r, failed }));
+      if (failed.length === 0) {
+        showToast("All events synced to Google Calendar.");
+        onClose();
+      }
+    } finally {
+      setRetrying(false);
+    }
+  };
 
-  const previewSummary = (() => {
-    if (!preview || preview.length === 0) return "";
-    const last = preview[preview.length - 1].date;
-    return endMode === "count"
-      ? `${preview.length} ${preview.length === 1 ? terms.lesson.toLowerCase() : terms.lessons.toLowerCase()} scheduled, last on ${formatDate(last)}`
-      : `${preview.length} ${preview.length === 1 ? terms.lesson.toLowerCase() : terms.lessons.toLowerCase()} scheduled between ${formatDate(startDate)} and ${formatDate(endDate)}`;
-  })();
+  const pickerMode = Array.isArray(students);
 
   return (
     <>
-    {confirmDialog}
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-      onClick={onClose}
-    >
-      <div
-        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl bg-white p-5 shadow-xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-base font-semibold text-gray-900">
-            Schedule {terms.lessons.toLowerCase()} for {student.name}
-          </h2>
-          <button
-            onClick={onClose}
-            aria-label="Close"
-            className="text-gray-400 hover:text-gray-600"
-          >
-            ✕
-          </button>
-        </div>
+      {confirmDialog}
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
+        <div
+          className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl bg-white p-5 shadow-xl"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="mb-4 flex items-center justify-between">
+            <h2 className="text-base font-semibold text-gray-900">
+              Schedule {terms.lessons.toLowerCase()}
+              {student ? ` for ${student.name}` : ""}
+            </h2>
+            <button onClick={onClose} aria-label="Close" className="text-gray-400 hover:text-gray-600">
+              ✕
+            </button>
+          </div>
 
-        {!preview ? (
-          <div className="space-y-4">
-            {subjects.length > 1 && (
+          {step === "form" && (
+            <div className="space-y-4">
+              {pickerMode && (
+                <div>
+                  <label className="mb-1 block text-sm font-medium text-gray-700">{terms.student}</label>
+                  <select
+                    value={student?.id ?? ""}
+                    onChange={(e) => {
+                      setStudent(students.find((s) => s.id === e.target.value) ?? null);
+                      setSlotState((s) => Object.fromEntries(WEEKDAYS.map((d) => [d, { ...s[d], hours: "" }])));
+                    }}
+                    className={inputClass}
+                  >
+                    <option value="">Choose a {terms.student.toLowerCase()}…</option>
+                    {students.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {subjects.length > 1 && (
+                <div>
+                  <label className="mb-1 block text-sm font-medium text-gray-700">Subject</label>
+                  <select value={subjectId} onChange={(e) => setSubjectId(e.target.value)} className={inputClass}>
+                    {subjects.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.subject}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
               <div>
-                <label className="mb-1 block text-sm font-medium text-gray-700">
-                  Subject
-                </label>
-                <select
-                  value={subjectId}
-                  onChange={(e) => setSubjectId(e.target.value)}
-                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-[#5ecfaa] focus:outline-none focus:ring-1 focus:ring-[#5ecfaa]"
-                >
-                  {subjects.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.subject}
-                    </option>
+                <p className="mb-1 text-sm font-medium text-gray-700">Days, start time and duration</p>
+                <div className="space-y-2 rounded-md border border-gray-200 p-3">
+                  {WEEKDAYS.map((d) => (
+                    <div key={d} className="flex flex-wrap items-center gap-2">
+                      <label className="flex w-28 items-center gap-2 text-sm text-gray-700">
+                        <input
+                          type="checkbox"
+                          checked={slotState[d].on}
+                          onChange={(e) => setSlot(d, { on: e.target.checked })}
+                          className="h-4 w-4 rounded border-gray-300 text-[#5ecfaa] focus:ring-[#5ecfaa]"
+                        />
+                        {d}
+                      </label>
+                      {slotState[d].on && (
+                        <>
+                          <input
+                            type="time"
+                            aria-label={`${d} start time`}
+                            value={slotState[d].time}
+                            onChange={(e) => setSlot(d, { time: e.target.value })}
+                            className="rounded-md border border-gray-300 px-2 py-1.5 text-sm"
+                          />
+                          <input
+                            type="number"
+                            aria-label={`${d} duration in hours`}
+                            min="0.25"
+                            step="0.25"
+                            placeholder={defaultHours === "" ? "hours" : String(defaultHours)}
+                            value={slotState[d].hours}
+                            onChange={(e) => setSlot(d, { hours: e.target.value })}
+                            className="w-20 rounded-md border border-gray-300 px-2 py-1.5 text-sm"
+                          />
+                          <span className="text-xs text-gray-500">hours</span>
+                        </>
+                      )}
+                    </div>
                   ))}
+                </div>
+                <p className="mt-1 text-xs text-gray-500">
+                  Leave hours blank to use {defaultHours === "" ? "the default (set it in the profile or type it here)" : `${defaultHours}h`}.
+                  {defaults.rate != null && ` Rate: $${defaults.rate}/${defaults.rateType === "per_session" ? "session" : "hr"}.`}
+                </p>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-sm font-medium text-gray-700">Frequency</label>
+                <select value={frequency} onChange={(e) => setFrequency(e.target.value)} className={inputClass}>
+                  <option value="weekly">Weekly</option>
+                  <option value="fortnightly">Fortnightly</option>
                 </select>
               </div>
-            )}
 
-            <div>
-              <label className="mb-1 block text-sm font-medium text-gray-700">
-                Day of week
-              </label>
-              <select
-                value={dayOfWeek}
-                onChange={(e) => handleDayChange(e.target.value)}
-                className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-[#5ecfaa] focus:outline-none focus:ring-1 focus:ring-[#5ecfaa]"
-              >
-                {WEEKDAYS.map((d) => (
-                  <option key={d} value={d}>
-                    {d}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="mb-1 block text-sm font-medium text-gray-700">
-                Time
-              </label>
-              <input
-                type="time"
-                required
-                value={time}
-                onChange={(e) => setTime(e.target.value)}
-                className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-[#5ecfaa] focus:outline-none focus:ring-1 focus:ring-[#5ecfaa]"
-              />
-            </div>
-
-            <div>
-              <label className="mb-1 block text-sm font-medium text-gray-700">
-                Frequency
-              </label>
-              <select
-                value={frequency}
-                onChange={(e) => setFrequency(e.target.value)}
-                className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-[#5ecfaa] focus:outline-none focus:ring-1 focus:ring-[#5ecfaa]"
-              >
-                <option value="weekly">Weekly</option>
-                <option value="fortnightly">Fortnightly</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="mb-1 block text-sm font-medium text-gray-700">
-                Start date
-              </label>
-              <input
-                type="date"
-                required
-                value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
-                className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-[#5ecfaa] focus:outline-none focus:ring-1 focus:ring-[#5ecfaa]"
-              />
-            </div>
-
-            <div className="space-y-2 rounded-md border border-gray-200 p-3">
-              <label className="flex items-center gap-2 text-sm font-medium text-gray-700">
-                <input
-                  type="radio"
-                  name="endMode"
-                  checked={endMode === "count"}
-                  onChange={() => setEndMode("count")}
-                  className="h-4 w-4 text-[#5ecfaa] focus:ring-[#5ecfaa]"
-                />
-                End after ___ {terms.lessons.toLowerCase()}
-              </label>
-              {endMode === "count" && (
-                <input
-                  type="number"
-                  min={1}
-                  value={occurrenceCount}
-                  onChange={(e) =>
-                    setOccurrenceCount(parseInt(e.target.value, 10) || "")
-                  }
-                  className="ml-6 w-32 rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-[#5ecfaa] focus:outline-none focus:ring-1 focus:ring-[#5ecfaa]"
-                />
-              )}
-
-              <label className="flex items-center gap-2 text-sm font-medium text-gray-700">
-                <input
-                  type="radio"
-                  name="endMode"
-                  checked={endMode === "date"}
-                  onChange={() => setEndMode("date")}
-                  className="h-4 w-4 text-[#5ecfaa] focus:ring-[#5ecfaa]"
-                />
-                End by date
-              </label>
-              {endMode === "date" && (
-                <input
-                  type="date"
-                  value={endDate}
-                  min={startDate}
-                  onChange={(e) => setEndDate(e.target.value)}
-                  className="ml-6 w-full max-w-[calc(100%-1.5rem)] rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-[#5ecfaa] focus:outline-none focus:ring-1 focus:ring-[#5ecfaa]"
-                />
-              )}
-            </div>
-
-            {error && <p className="text-sm text-red-600">{error}</p>}
-
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={onClose}
-                className="min-h-11 rounded-md border border-gray-300 px-4 text-sm font-medium text-gray-700 hover:bg-gray-100"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handlePreview}
-                disabled={loadingPreview}
-                className="min-h-11 rounded-md bg-[#1b2d4f] px-4 text-sm font-medium text-white transition hover:bg-[#15243f] disabled:opacity-50"
-              >
-                {loadingPreview ? "Checking..." : "Preview"}
-              </button>
-            </div>
-          </div>
-        ) : (
-          <div className="space-y-4">
-            <p className="text-sm font-medium text-gray-900">
-              {terms.lessons} to be scheduled ({preview.length} total):
-            </p>
-            <p className="text-xs text-gray-500">{previewSummary}</p>
-            {conflictCount > 0 && (
-              <p className="text-xs text-amber-700">
-                {conflictCount} conflict{conflictCount === 1 ? "" : "s"} found —
-                skip or replace below.
-              </p>
-            )}
-
-            <ul className="max-h-72 space-y-2 overflow-y-auto">
-              {preview.map((item) => (
-                <li
-                  key={item.date}
-                  className={`flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-sm ${
-                    item.excluded
-                      ? "border-gray-200 bg-gray-100 opacity-60"
-                      : item.conflict
-                        ? "border-amber-200 bg-amber-50"
-                        : "border-gray-100 bg-gray-50"
-                  }`}
-                >
-                  <span className="flex items-center gap-1.5 text-gray-700">
-                    <span aria-hidden="true">{item.excluded ? "●" : "○"}</span>
-                    {formatDateWithDay(item.date, time)}
-                    {item.excluded && (
-                      <span className="rounded-full bg-gray-300 px-2 py-0.5 text-xs font-medium text-gray-700">
-                        Skipped
-                      </span>
+              <div className="space-y-2 rounded-md border border-gray-200 p-3">
+                <label className="flex items-center gap-2 text-sm font-medium text-gray-700">
+                  <input type="radio" name="rangeMode" checked={rangeMode === "month"} onChange={() => setRangeMode("month")} className="h-4 w-4 text-[#5ecfaa]" />
+                  Whole month
+                </label>
+                {rangeMode === "month" && (
+                  <div className="ml-6">
+                    <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} className={inputClass} />
+                    {monthRange && (
+                      <p className="mt-1 text-xs text-gray-500">
+                        {formatDate(monthRange.start)} to {formatDate(monthRange.end)}
+                      </p>
                     )}
-                  </span>
-                  <span className="flex flex-wrap items-center gap-2 text-xs">
-                    {item.conflict && !item.excluded && (
-                      <>
-                        <span className="text-amber-800">
-                          You already have a {terms.lesson.toLowerCase()} with {student.name} on{" "}
-                          {formatDate(item.date)} — skip or replace?
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setConflictAction(item.date, "skip")}
-                          className={`rounded-full px-2 py-0.5 font-medium ${
-                            item.action === "skip"
-                              ? "bg-gray-700 text-white"
-                              : "bg-white text-gray-700 hover:bg-gray-100"
-                          }`}
-                        >
-                          Skip
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setConflictAction(item.date, "replace")
-                          }
-                          className={`rounded-full px-2 py-0.5 font-medium ${
-                            item.action === "replace"
-                              ? "bg-red-600 text-white"
-                              : "bg-white text-gray-700 hover:bg-gray-100"
-                          }`}
-                        >
-                          Replace
-                        </button>
-                      </>
-                    )}
-                    {!item.conflict && !item.excluded && (
-                      <span className="text-xs font-medium text-[#0f7a58]">
-                        New
-                      </span>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => toggleExcluded(item.date)}
-                      className={`rounded-full px-2 py-0.5 font-medium ${
-                        item.excluded
-                          ? "bg-gray-700 text-white"
-                          : "bg-white text-gray-700 hover:bg-gray-100"
-                      }`}
-                    >
-                      {item.excluded ? "Skipped" : "Skip"}
-                    </button>
-                  </span>
-                </li>
-              ))}
-            </ul>
+                  </div>
+                )}
+                <label className="flex items-center gap-2 text-sm font-medium text-gray-700">
+                  <input type="radio" name="rangeMode" checked={rangeMode === "count"} onChange={() => setRangeMode("count")} className="h-4 w-4 text-[#5ecfaa]" />
+                  Start date, then a number of {terms.lessons.toLowerCase()}
+                </label>
+                {rangeMode === "count" && (
+                  <div className="ml-6 space-y-2">
+                    <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className={inputClass} />
+                    <input
+                      type="number"
+                      min={1}
+                      value={occurrenceCount}
+                      onChange={(e) => setOccurrenceCount(parseInt(e.target.value, 10) || "")}
+                      className="w-32 rounded-md border border-gray-300 px-3 py-2 text-sm"
+                    />
+                  </div>
+                )}
+                <label className="flex items-center gap-2 text-sm font-medium text-gray-700">
+                  <input type="radio" name="rangeMode" checked={rangeMode === "date"} onChange={() => setRangeMode("date")} className="h-4 w-4 text-[#5ecfaa]" />
+                  Start date to end date
+                </label>
+                {rangeMode === "date" && (
+                  <div className="ml-6 space-y-2">
+                    <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className={inputClass} />
+                    <input type="date" value={endDate} min={startDate} onChange={(e) => setEndDate(e.target.value)} className={inputClass} />
+                  </div>
+                )}
+              </div>
 
-            {error && <p className="text-sm text-red-600">{error}</p>}
+              {error && <p className="text-sm text-red-600">{error}</p>}
 
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-sm text-gray-700">
-                <span className="font-semibold">{createCount}</span> {createCount === 1 ? terms.lesson.toLowerCase() : terms.lessons.toLowerCase()} will be created
-              </p>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => setPreview(null)}
-                  className="min-h-11 rounded-md border border-gray-300 px-4 text-sm font-medium text-gray-700 hover:bg-gray-100"
-                >
-                  Back
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={onClose} className="min-h-11 rounded-md border border-gray-300 px-4 text-sm font-medium text-gray-700 hover:bg-gray-100">
+                  Cancel
                 </button>
                 <button
                   type="button"
-                  onClick={handleConfirm}
-                  disabled={saving || createCount === 0}
+                  onClick={handlePreview}
+                  disabled={checking || !student}
                   className="min-h-11 rounded-md bg-[#1b2d4f] px-4 text-sm font-medium text-white transition hover:bg-[#15243f] disabled:opacity-50"
                 >
-                  {saving ? "Scheduling..." : "Confirm and Schedule"}
+                  {checking ? "Checking..." : "Preview"}
                 </button>
               </div>
             </div>
-          </div>
-        )}
+          )}
+
+          {step === "preview" && (
+            <div className="space-y-4">
+              <p className="text-sm font-medium text-gray-900">
+                {terms.lessons} to be scheduled ({preview.length} dates):
+              </p>
+              <p className="text-xs text-gray-500">
+                Tick the ones to create. Dates with a clash, dates already scheduled and past dates start unticked.
+              </p>
+              <ul className="max-h-72 space-y-2 overflow-y-auto">
+                {preview.map((p) => (
+                  <li
+                    key={itemKey(p)}
+                    className={`rounded-md border px-3 py-2 text-sm ${
+                      p.already ? "border-gray-200 bg-gray-100 opacity-70" : p.clash ? "border-amber-200 bg-amber-50" : "border-gray-100 bg-gray-50"
+                    }`}
+                  >
+                    <label className="flex items-start gap-2">
+                      <input
+                        type="checkbox"
+                        checked={p.selected}
+                        disabled={p.already}
+                        onChange={() => toggle(itemKey(p))}
+                        className="mt-0.5 h-4 w-4 rounded border-gray-300 text-[#5ecfaa] focus:ring-[#5ecfaa]"
+                      />
+                      <span className="flex-1">
+                        <span className="text-gray-800">
+                          {dayLabel(p.date)} · {timeLabel(p.time)} · {hoursLabel(p.durationMinutes)}
+                        </span>
+                        <span className="mt-0.5 flex flex-wrap gap-x-2 gap-y-0.5 text-xs">
+                          {p.already && <span className="font-medium text-gray-600">Already scheduled</span>}
+                          {p.clash && <span className="font-medium text-amber-800">Clashes with {p.clash}</span>}
+                          {p.googleBusy && <span className="text-amber-700">Busy in Google Calendar</span>}
+                          {p.past && <span className="font-medium text-gray-600">Past</span>}
+                          {p.holiday && <span className="text-blue-700">Public holiday: {p.holiday}</span>}
+                        </span>
+                      </span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+
+              {error && <p className="text-sm text-red-600">{error}</p>}
+
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-sm text-gray-700">
+                  <span className="font-semibold">{chosen.length}</span>{" "}
+                  {chosen.length === 1 ? terms.lesson.toLowerCase() : terms.lessons.toLowerCase()} will be created
+                </p>
+                <div className="flex gap-2">
+                  <button type="button" onClick={() => setStep("form")} className="min-h-11 rounded-md border border-gray-300 px-4 text-sm font-medium text-gray-700 hover:bg-gray-100">
+                    Back
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleConfirm}
+                    disabled={saving || chosen.length === 0}
+                    className="min-h-11 rounded-md bg-[#1b2d4f] px-4 text-sm font-medium text-white transition hover:bg-[#15243f] disabled:opacity-50"
+                  >
+                    {saving ? "Scheduling..." : "Confirm and Schedule"}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {step === "result" && result && (
+            <div className="space-y-4">
+              <p className="text-sm text-gray-900">
+                ✅ {result.created} {result.created === 1 ? terms.lesson.toLowerCase() : terms.lessons.toLowerCase()} saved.{" "}
+                {result.created - result.failed.length} synced to Google Calendar.
+              </p>
+              <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                {result.failed.length} didn&apos;t sync: {result.failed.map((l) => dayLabel(l.lesson_date)).join(", ")}. The {terms.lessons.toLowerCase()} are saved;
+                only the calendar events are missing. If this keeps happening, reconnect Google Calendar in Settings.
+              </div>
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={onClose} className="min-h-11 rounded-md border border-gray-300 px-4 text-sm font-medium text-gray-700 hover:bg-gray-100">
+                  Done
+                </button>
+                <button
+                  type="button"
+                  onClick={handleRetry}
+                  disabled={retrying}
+                  className="min-h-11 rounded-md bg-[#1b2d4f] px-4 text-sm font-medium text-white transition hover:bg-[#15243f] disabled:opacity-50"
+                >
+                  {retrying ? "Retrying..." : "Retry sync"}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
       </div>
-    </div>
     </>
   );
 }
