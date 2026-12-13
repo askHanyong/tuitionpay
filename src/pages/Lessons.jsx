@@ -9,7 +9,7 @@ import { useAuth } from "../contexts/AuthContext";
 import { useToast } from "../contexts/ToastContext";
 import { useTerms } from "../contexts/TerminologyContext";
 import { buildPaymentNoticeMessage, formatSGD } from "../lib/paymentNotice";
-import { formatDate, formatDateTime } from "../utils/dateFormat";
+import { formatDateTime } from "../utils/dateFormat";
 import { buildLessonIcs, downloadIcs } from "../lib/ics";
 import {
   createCalendarEvent,
@@ -29,6 +29,7 @@ import {
   CONSULTATION_TYPE_OPTIONS,
   CONSULTATION_TYPE_LABEL,
 } from "../lib/practitioner";
+import { formatDMY, normalizeSearch } from "../lib/displayDate";
 
 function getInitials(name) {
   const clean = (name ?? "").replace(/\s*\(.*?\)\s*/g, "").trim();
@@ -452,7 +453,7 @@ export default function Lessons() {
   }, [lessons]);
 
   const filteredLessons = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = normalizeSearch(searchQuery);
     return lessons.filter((l) => {
       if (studentFilter !== "all" && l.student_id !== studentFilter)
         return false;
@@ -461,12 +462,12 @@ export default function Lessons() {
       if (statusFilter === "completed" && !l.is_completed) return false;
       if (statusFilter === "scheduled" && l.is_completed) return false;
       if (q) {
-        const name = (l.students?.name ?? l.student_name_snapshot ?? "").toLowerCase();
-        const dateLabel = formatDate(l.lesson_date).toLowerCase();
+        const name = normalizeSearch(l.students?.name ?? l.student_name_snapshot ?? "");
+        const dateLabel = normalizeSearch(formatDMY(l.lesson_date));
         if (
           !name.includes(q) &&
           !dateLabel.includes(q) &&
-          !l.lesson_date.includes(q)
+          !normalizeSearch(l.lesson_date).includes(q)
         )
           return false;
       }
@@ -1669,8 +1670,8 @@ export default function Lessons() {
                 <p className="mt-0.5 text-sm text-amber-800">
                   {successCycle.students?.name} owes{" "}
                   <span className="font-semibold">{formatSGD(successCycle.amount_due)}</span>{" "}
-                  for lessons {formatDate(successCycle.period_start)} to{" "}
-                  {formatDate(successCycle.period_end)}.
+                  for lessons {formatDMY(successCycle.period_start)} to{" "}
+                  {formatDMY(successCycle.period_end)}.
                 </p>
                 <div className="mt-2 flex gap-2">
                   <button

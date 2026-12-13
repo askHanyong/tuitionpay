@@ -9,6 +9,7 @@ import { lessonAmount } from "./paymentMode";
 import { buildEarningsBreakdown, lessonOrder } from "./collectedBreakdown";
 import { buildStatement } from "./statement";
 import { formatSGD } from "./paymentNotice";
+import { formatDMY } from "./displayDate";
 
 // Bump whenever buildEarningsBreakdown / lessonAmount / this file changes a figure.
 export const CALC_VERSION = 1;
@@ -81,16 +82,10 @@ export const monthShort = (monthStr) => {
   });
 };
 
-// "14 Oct" (adds the year when it differs from `relativeTo`'s year).
+// "14-Oct-2026". (relativeTo is kept so existing callers still work; the year is always shown.)
+// eslint-disable-next-line no-unused-vars
 export function dayLabel(dateStr, relativeTo) {
-  const [y, m, d] = dateStr.split("-").map(Number);
-  const sameYear = !relativeTo || relativeTo.slice(0, 4) === String(y);
-  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-SG", {
-    day: "numeric",
-    month: "short",
-    ...(sameYear ? {} : { year: "numeric" }),
-    timeZone: "UTC",
-  });
+  return formatDMY(dateStr);
 }
 
 // ── 4.1 Default month ────────────────────────────────────────────────────────

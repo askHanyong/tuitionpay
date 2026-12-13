@@ -6,7 +6,6 @@ import { useToast } from "../contexts/ToastContext";
 import { useTerms } from "../contexts/TerminologyContext";
 import { formatSGD } from "../lib/paymentNotice";
 import {
-  formatDate,
   formatDateFull,
   formatMonth,
   formatMonthName,
@@ -25,6 +24,7 @@ import { confirmClosedMonthChange } from "../lib/closedMonths";
 import { usePaidDate } from "../hooks/usePaidDate";
 import { paidAtFromDay, paidDateLabel, paidDayOf } from "../lib/paidDate";
 import MessagePreviewModal from "../components/MessagePreviewModal";
+import { formatDMY } from "../lib/displayDate";
 
 export default function Payments() {
   const { user } = useAuth();
@@ -696,7 +696,7 @@ export default function Payments() {
                     </p>
                   )}
                   <p className="mb-3 text-sm text-gray-600">
-                    {formatDate(c.period_start)} to {formatDate(c.period_end)}
+                    {formatDMY(c.period_start)} to {formatDMY(c.period_end)}
                     {c.students?.guardian_name &&
                       ` · ${c.students.guardian_name}${
                         c.students.guardian_relationship
@@ -769,7 +769,7 @@ export default function Payments() {
                   {p.completingMonthLabel
                     ? ` · Payment due in ${p.completingMonthLabel}`
                     : p.nextLessonDate &&
-                      ` · Next ${terms.lesson.toLowerCase()} on ${formatDate(p.nextLessonDate)}`}
+                      ` · Next ${terms.lesson.toLowerCase()} on ${formatDMY(p.nextLessonDate)}`}
                 </p>
               </li>
             ))}
@@ -812,9 +812,9 @@ export default function Payments() {
                     </span>
                   </div>
                   <p className="mb-3 text-sm text-gray-500">
-                    {formatDate(c.period_start)} to {formatDate(c.period_end)}
+                    {formatDMY(c.period_start)} to {formatDMY(c.period_end)}
                     {c.waived_at &&
-                      ` · Written off ${formatDate(c.waived_at.slice(0, 10))}`}
+                      ` · Written off ${formatDMY(c.waived_at.slice(0, 10))}`}
                   </p>
                   <button
                     onClick={() => handleUndoWaive(c.id, c.waived_from_status)}
@@ -867,12 +867,12 @@ export default function Payments() {
                     </div>
                   </div>
                   <p className="text-sm text-gray-600">
-                    {formatDate(c.period_start)} – {formatDate(c.period_end)} ·{" "}
+                    {formatDMY(c.period_start)} – {formatDMY(c.period_end)} ·{" "}
                     {formatSGD(c.amount_due)}
                   </p>
                   {c.status === "paid" && c.paid_at && !isPractitioner && (
                     <p className="mt-1 text-xs text-gray-500">
-                      Paid {formatDate(c.paid_at)} ·{" "}
+                      Paid {formatDMY(c.paid_at)} ·{" "}
                       <button type="button" onClick={() => handleEditPaidDate(c)} className="font-medium text-[#0f7a58] underline">
                         Edit paid date
                       </button>
@@ -912,8 +912,8 @@ export default function Payments() {
                         )}
                       </td>
                       <td className="px-4 py-3 text-gray-700">
-                        {formatDate(c.period_start)} –{" "}
-                        {formatDate(c.period_end)}
+                        {formatDMY(c.period_start)} –{" "}
+                        {formatDMY(c.period_end)}
                       </td>
                       <td className="px-4 py-3 text-gray-700">
                         {formatSGD(c.amount_due)}
@@ -933,9 +933,9 @@ export default function Payments() {
                           <button
                             onClick={() => handleEditPaidDate(c)}
                             className="mr-4 text-xs font-medium text-[#0f7a58] underline"
-                            title={`Paid ${formatDate(c.paid_at)}`}
+                            title={`Paid ${formatDMY(c.paid_at)}`}
                           >
-                            Paid {formatDate(c.paid_at)} · Edit
+                            Paid {formatDMY(c.paid_at)} · Edit
                           </button>
                         )}
                         {c.status === "paid" && (

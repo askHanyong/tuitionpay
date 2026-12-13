@@ -7,6 +7,7 @@ import {
   monthShort,
   monthName,
 } from "./monthClose";
+import { formatDMY } from "./displayDate";
 
 const monthOf = (d) => String(d ?? "").slice(0, 7);
 
@@ -120,8 +121,7 @@ export function readinessSentence(rd, year) {
 
 const money = (cents) =>
   `$${(cents / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-export const prettyDate = (key) => `${Number(key.slice(8))} ${MONTHS[Number(key.slice(5, 7)) - 1]} ${key.slice(0, 4)}`;
+export const prettyDate = (key) => formatDMY(key);
 
 export function buildSummaryText({ year, totals, rows, readiness, todayKey }) {
   const notReady = rows.filter((r) => !r.ready);

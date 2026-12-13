@@ -1,5 +1,5 @@
-import { formatDate } from "../utils/dateFormat";
 import LessonTopicsPanel from "./LessonTopicsPanel";
+import { formatDMY } from "../lib/displayDate";
 
 // Small standalone modal so topics can be logged straight from a lesson row
 // (e.g. right after tapping Done on the dashboard).
@@ -16,7 +16,7 @@ export default function LessonTopicsModal({ lesson, onClose }) {
         <div className="flex items-start justify-between">
           <div>
             <h2 className="text-lg font-bold text-gray-900">{lesson.students?.name}</h2>
-            <p className="text-sm text-gray-500">{formatDate(lesson.lesson_date)}</p>
+            <p className="text-sm text-gray-500">{formatDMY(lesson.lesson_date)}</p>
           </div>
           <button
             onClick={onClose}

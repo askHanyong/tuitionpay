@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { supabase } from "../lib/supabase";
 import { formatSGD } from "../lib/paymentNotice";
-import { formatDate, formatDateFull, formatMonth } from "../utils/dateFormat";
+import { formatDateFull, formatMonth } from "../utils/dateFormat";
 import { paymentModeLabel, lessonAmount } from "../lib/paymentMode";
 import { useToast } from "../contexts/ToastContext";
 import {
@@ -28,6 +28,7 @@ import ArchiveDeletePromptModal from "../components/ArchiveDeletePromptModal";
 import PracticeBadge from "../components/PracticeBadge";
 import SchoolExamLine from "../components/SchoolExamLine";
 import PracticeToggle from "../components/PracticeToggle";
+import { formatDMY } from "../lib/displayDate";
 
 export default function StudentProfile() {
   const { id } = useParams();
@@ -718,7 +719,7 @@ export default function StudentProfile() {
                 <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
                   <div className="flex items-center gap-2">
                     <span className="text-sm font-medium text-gray-900">
-                      {formatDate(l.lesson_date)}
+                      {formatDMY(l.lesson_date)}
                     </span>
                     {!l.is_completed && (
                       <span className="inline-block rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
@@ -901,7 +902,7 @@ export default function StudentProfile() {
                 />
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-sm text-gray-700">
-                    {formatDate(c.period_start)} – {formatDate(c.period_end)}
+                    {formatDMY(c.period_start)} – {formatDMY(c.period_end)}
                   </span>
                   <span className="flex items-center gap-2">
                     {c.is_manual_closeout && (
@@ -917,7 +918,7 @@ export default function StudentProfile() {
                 </div>
                 {c.paid_at && (
                   <p className="mt-0.5 text-xs text-gray-400">
-                    Paid on {formatDate(c.paid_at)}
+                    Paid on {formatDMY(c.paid_at)}
                     {c.status === "paid" && (
                       <>
                         {" · "}
@@ -985,7 +986,7 @@ export default function StudentProfile() {
                 )
                 .map((l) => (
                   <li key={l.id} className="flex justify-between">
-                    <span>{formatDate(l.lesson_date)}</span>
+                    <span>{formatDMY(l.lesson_date)}</span>
                     <span className="font-medium">
                       {formatSGD(lessonAmount(l, student))}
                     </span>

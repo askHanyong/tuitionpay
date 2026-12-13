@@ -1,10 +1,7 @@
 import { formatSGD } from "../lib/paymentNotice";
+import { formatDMY } from "../lib/displayDate";
 import { receivedDirectLabel } from "../lib/statement";
 
-function fmtDay(iso) {
-  const [y, m, d] = iso.split("-").map(Number);
-  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-SG", { day: "numeric", month: "short", timeZone: "UTC" });
-}
 
 const TAG_CLASS = {
   unpaid: "bg-red-100 text-red-800",
@@ -16,7 +13,7 @@ const TAG_CLASS = {
 
 function statusText(r) {
   if (r.tag) return r.tag; // "Not paid — carries forward" / "Paid 3 Dec — next statement" / "Written off"
-  if (r.status === "counted") return r.paidOn ? `Paid ${fmtDay(r.paidOn)}` : "Counted";
+  if (r.status === "counted") return r.paidOn ? `Paid ${formatDMY(r.paidOn)}` : "Counted";
   if (r.status === "placement") return "Placement fee";
   return "";
 }
@@ -70,7 +67,7 @@ export default function ReceivedStatement({ payee, statement, onDeleteItem, froz
               <tbody>
                 {b.rows.map((r) => (
                   <tr key={r.id} className="border-t border-gray-100">
-                    <td className="px-3 py-1.5 whitespace-nowrap">{fmtDay(r.date)}</td>
+                    <td className="px-3 py-1.5 whitespace-nowrap">{formatDMY(r.date)}</td>
                     <td className="px-3 py-1.5 text-gray-600">{r.subject}</td>
                     <td className="px-3 py-1.5 text-right text-gray-600">{r.perSession ? "per session" : Number(r.hours.toFixed(2))}</td>
                     <td className="px-3 py-1.5 text-right text-gray-600">{formatSGD(r.rate)}</td>
@@ -159,7 +156,7 @@ export default function ReceivedStatement({ payee, statement, onDeleteItem, froz
             <div className="rounded-md border border-red-200 bg-red-50 p-3">
               <p className="font-medium text-red-800">Not paid — carries forward ({formatSGD(cf.unpaidTotal)})</p>
               <p className="mt-1 text-xs text-red-800">
-                {cf.unpaid.map((c) => `${c.student} ${fmtDay(c.date)} ${formatSGD(c.amount)}`).join(" · ")}
+                {cf.unpaid.map((c) => `${c.student} ${formatDMY(c.date)} ${formatSGD(c.amount)}`).join(" · ")}
               </p>
             </div>
           )}
@@ -167,7 +164,7 @@ export default function ReceivedStatement({ payee, statement, onDeleteItem, froz
             <div className="rounded-md border border-amber-200 bg-amber-50 p-3">
               <p className="font-medium text-amber-800">Paid after month end — next statement ({formatSGD(cf.paidLaterTotal)})</p>
               <p className="mt-1 text-xs text-amber-800">
-                {cf.paidLater.map((c) => `${c.student} ${fmtDay(c.date)} ${formatSGD(c.amount)} (paid ${fmtDay(c.paidOn)})`).join(" · ")}
+                {cf.paidLater.map((c) => `${c.student} ${formatDMY(c.date)} ${formatSGD(c.amount)} (paid ${formatDMY(c.paidOn)})`).join(" · ")}
               </p>
             </div>
           )}
@@ -175,7 +172,7 @@ export default function ReceivedStatement({ payee, statement, onDeleteItem, froz
             <div className="rounded-md border border-gray-200 bg-gray-50 p-3">
               <p className="font-medium text-gray-700">Written off ({formatSGD(cf.writtenOffTotal)})</p>
               <p className="mt-1 text-xs text-gray-600">
-                {cf.writtenOff.map((c) => `${c.student} ${fmtDay(c.date)} ${formatSGD(c.amount)}`).join(" · ")}
+                {cf.writtenOff.map((c) => `${c.student} ${formatDMY(c.date)} ${formatSGD(c.amount)}`).join(" · ")}
               </p>
             </div>
           )}

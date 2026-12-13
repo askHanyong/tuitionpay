@@ -7,7 +7,7 @@ import { sgtTodayKey } from "../lib/monthClose";
 import { useAuth } from "../contexts/AuthContext";
 import { useToast } from "../contexts/ToastContext";
 import { useTerms } from "../contexts/TerminologyContext";
-import { formatDate } from "../utils/dateFormat";
+import { formatDMY, formatDMYWeekday } from "../lib/displayDate";
 import {
   WEEKDAYS,
   closedMonthCheck,
@@ -37,10 +37,7 @@ const timeLabel = (time) => {
   const hour = Number(h);
   return `${hour % 12 || 12}:${(m ?? "00").padStart(2, "0")}${hour >= 12 ? "pm" : "am"}`;
 };
-const dayLabel = (date) => {
-  const idx = weekdayIndex(date);
-  return idx === null ? date : `${WEEKDAYS[idx].slice(0, 3)}, ${formatDate(date)}`;
-};
+const dayLabel = (date) => formatDMYWeekday(date) || String(date ?? "");
 const hoursLabel = (minutes) => `${Number((minutes / 60).toFixed(2))}h`;
 
 const itemKey = (i) => `${i.date}|${i.time}`;
@@ -392,7 +389,7 @@ export default function ScheduleLessonsModal({ student: studentProp = null, stud
                     <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} className={inputClass} />
                     {monthRange && (
                       <p className="mt-1 text-xs text-gray-500">
-                        {formatDate(monthRange.start)} to {formatDate(monthRange.end)}
+                        {formatDMY(monthRange.start)} to {formatDMY(monthRange.end)}
                       </p>
                     )}
                   </div>

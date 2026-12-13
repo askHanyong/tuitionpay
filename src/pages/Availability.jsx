@@ -3,6 +3,7 @@ import { supabase } from "../lib/supabase";
 import { useAuth } from "../contexts/AuthContext";
 import { useToast } from "../contexts/ToastContext";
 import AppShell from "../components/AppShell";
+import { formatDMY } from "../lib/displayDate";
 
 // --- helpers -----------------------------------------------------------
 
@@ -55,15 +56,6 @@ function isoDate(d) {
   return `${y}-${m}-${day}`;
 }
 
-function formatDisplayDate(dateStr) {
-  // "YYYY-MM-DD" → "Mon 20 Oct"
-  const [y, m, day] = dateStr.split("-").map(Number);
-  return new Date(y, m - 1, day).toLocaleDateString("en-SG", {
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-  });
-}
 
 // -----------------------------------------------------------------------
 
@@ -408,16 +400,16 @@ export default function Availability() {
               onClick={() => setWeekOf(addDays(weekOf, -7))}
               className="min-h-11 rounded-md border border-gray-300 px-3 text-sm font-medium text-gray-700 hover:bg-gray-50"
             >
-              ← {prevWeekLabel}
+              ← {formatDMY(prevWeekLabel)}
             </button>
             <span className="text-sm font-semibold text-gray-900">
-              {weekDates[0]} – {weekDates[6]}
+              {formatDMY(weekDates[0])} – {formatDMY(weekDates[6])}
             </span>
             <button
               onClick={() => setWeekOf(addDays(weekOf, 7))}
               className="min-h-11 rounded-md border border-gray-300 px-3 text-sm font-medium text-gray-700 hover:bg-gray-50"
             >
-              {nextWeekLabel} →
+              {formatDMY(nextWeekLabel)} →
             </button>
           </div>
 
@@ -456,7 +448,7 @@ export default function Availability() {
                                 <button
                                   onClick={() => handleDelete(w.id)}
                                   className="ml-0.5 text-[#0f7a58] hover:text-red-600"
-                                  aria-label={`Delete window ${sgtTimeStr(w.start_at)}–${sgtTimeStr(w.end_at)} on ${date}`}
+                                  aria-label={`Delete window ${sgtTimeStr(w.start_at)}–${sgtTimeStr(w.end_at)} on ${formatDMY(date)}`}
                                 >
                                   ×
                                 </button>
