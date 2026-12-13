@@ -1,4 +1,4 @@
-import { formatLessonDates } from "./date";
+import { lessonsPhrase } from "./date";
 
 export function formatSGD(amount) {
   return new Intl.NumberFormat("en-SG", {
@@ -17,7 +17,7 @@ export function buildPaymentNoticeMessage({
   const lines = [
     `Hi! This is a payment reminder for ${studentName}'s tuition.`,
     "",
-    `4 lessons (${formatLessonDates(lessonDates ?? [])}) have been completed.`,
+    `${lessonsPhrase(lessonDates) || "4 lessons"} have been completed.`,
     "",
     `Amount due: ${formatSGD(amountDue)}.`,
   ];

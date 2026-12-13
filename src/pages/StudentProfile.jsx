@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { supabase } from "../lib/supabase";
 import { formatSGD } from "../lib/paymentNotice";
-import { formatDateFull, formatMonth } from "../utils/dateFormat";
+import { formatMonth } from "../utils/dateFormat";
 import { paymentModeLabel, lessonAmount } from "../lib/paymentMode";
 import { useToast } from "../contexts/ToastContext";
 import {
@@ -366,7 +366,7 @@ export default function StudentProfile() {
       paynowNumber: tutorProfile.paynow_number,
       paymentMode: student.payment_mode,
       monthLabel: formatMonth(cycle.period_end),
-      dueDateLabel: formatDateFull(cycle.period_end),
+      dueDateLabel: formatDMY(cycle.period_end),
     });
     setPreview({
       title: "Payment request",

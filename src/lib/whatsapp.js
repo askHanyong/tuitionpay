@@ -1,5 +1,5 @@
 import { formatSGD } from "./paymentNotice";
-import { formatLessonDates } from "./date";
+import { lessonsPhrase } from "./date";
 
 // "Hi Mrs Tan!" when the tutor saved a guardian name, otherwise plain "Hi!".
 function greeting(guardianName) {
@@ -27,7 +27,7 @@ export function buildPaidReceiptMessage({
 }) {
   return [
     `${greeting(guardianName)} 👋 Just to confirm payment received for ${studentLabel(studentName, subject)}.`,
-    `📚 Lessons: ${formatLessonDates(lessonDates)}`,
+    `📚 ${lessonsPhrase(lessonDates) || "Lessons"}`,
     "",
     `💰 Amount: ${formatSGD(amountDue)}`,
     "",
@@ -83,7 +83,7 @@ export function buildPaymentRequestMessage({
       monthLabel,
       dueDateLabel,
     }),
-    `📚 Lessons: ${formatLessonDates(lessonDates)}`,
+    `📚 ${lessonsPhrase(lessonDates) || "Lessons"}`,
     "",
     `💰 Amount due: ${formatSGD(amountDue)}`,
     `Payment can be made via PayNow. Thank you! 😊`,

@@ -1,6 +1,7 @@
 // Phase 4 of docs/specs/lumina-cash-statement.md: Excel + PDF of the money-received statement,
 // in the same layout as the Statements page (one block per student, then the summary).
 import { monthLabelFromStr, receivedDirectLabel } from "./statement";
+import { formatDMY } from "./displayDate";
 
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -11,15 +12,11 @@ export function receivedFilename(payee, monthStr, ext) {
   return `HanMath_${name}_statement_${MON[m - 1]}_${y}.${ext}`;
 }
 
-const fmtDay = (iso) => {
-  const [, m, d] = iso.split("-").map(Number);
-  return `${d} ${MON[m - 1]}`;
-};
 const money = (n) => `${Number(n) < 0 ? "-" : ""}$${Math.abs(Number(n)).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ",")}`;
 
 export function statusText(r) {
   if (r.tag) return r.tag;
-  if (r.status === "counted") return r.paidOn ? `Paid ${fmtDay(r.paidOn)}` : "Counted";
+  if (r.status === "counted") return r.paidOn ? `Paid ${formatDMY(r.paidOn)}` : "Counted";
   if (r.status === "placement") return "Placement fee";
   return "";
 }
@@ -48,7 +45,7 @@ export function buildExportModel({ payee, statement, monthStr }) {
         : `Paid to ${payee.name}`,
     placementAgency: b.placementAgency,
     rows: b.rows.map((r) => ({
-      date: fmtDay(r.date),
+      date: formatDMY(r.date),
       subject: r.subject,
       hours: r.perSession ? "per session" : Number(r.hours.toFixed(2)),
       rate: r.rate,
@@ -91,19 +88,19 @@ export function buildExportModel({ payee, statement, monthStr }) {
     carry.push({
       title: `Not paid — carries forward (${money(cf.unpaidTotal)})`,
       tone: "unpaid",
-      text: cf.unpaid.map((c) => `${c.student} ${fmtDay(c.date)} ${money(c.amount)}`).join(" · "),
+      text: cf.unpaid.map((c) => `${c.student} ${formatDMY(c.date)} ${money(c.amount)}`).join(" · "),
     });
   if (cf.paidLater.length)
     carry.push({
       title: `Paid after month end — next statement (${money(cf.paidLaterTotal)})`,
       tone: "paid_later",
-      text: cf.paidLater.map((c) => `${c.student} ${fmtDay(c.date)} ${money(c.amount)} (paid ${fmtDay(c.paidOn)})`).join(" · "),
+      text: cf.paidLater.map((c) => `${c.student} ${formatDMY(c.date)} ${money(c.amount)} (paid ${formatDMY(c.paidOn)})`).join(" · "),
     });
   if (cf.writtenOff.length)
     carry.push({
       title: `Written off (${money(cf.writtenOffTotal)})`,
       tone: "written_off",
-      text: cf.writtenOff.map((c) => `${c.student} ${fmtDay(c.date)} ${money(c.amount)}`).join(" · "),
+      text: cf.writtenOff.map((c) => `${c.student} ${formatDMY(c.date)} ${money(c.amount)}`).join(" · "),
     });
   return {
     title: `${payee.name} — statement for ${monthLabelFromStr(monthStr)}`,

@@ -7,7 +7,6 @@ import { useAuth } from "../contexts/AuthContext";
 import { formatSGD } from "../lib/paymentNotice";
 import { formatLessonTime, toDateKey } from "../lib/date";
 import {
-  formatDateFull,
   formatMonth,
   formatRelative,
 } from "../utils/dateFormat";
@@ -1047,7 +1046,7 @@ export default function Dashboard() {
         paynowNumber: tutor?.paynow_number,
         paymentMode: student.payment_mode,
         monthLabel: formatMonth(cycle.period_end),
-        dueDateLabel: formatDateFull(cycle.period_end),
+        dueDateLabel: formatDMY(cycle.period_end),
         guardianName: student.guardian_name,
         paymentLink: buildPaymentSummaryUrl(student.payment_token),
       });

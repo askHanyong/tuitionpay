@@ -6,7 +6,6 @@ import { useToast } from "../contexts/ToastContext";
 import { useTerms } from "../contexts/TerminologyContext";
 import { formatSGD } from "../lib/paymentNotice";
 import {
-  formatDateFull,
   formatMonth,
   formatMonthName,
   formatDayMonth,
@@ -411,7 +410,7 @@ export default function Payments() {
       paynowNumber: tutorProfile.paynow_number,
       paymentMode: cycle.students?.payment_mode,
       monthLabel: formatMonth(cycle.period_end),
-      dueDateLabel: formatDateFull(cycle.period_end),
+      dueDateLabel: formatDMY(cycle.period_end),
     });
     setPreview({
       title: "Payment request",

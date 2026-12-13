@@ -408,14 +408,6 @@ export function buildReceivedStatement({
   };
 }
 
-const fmtDate = (iso) => {
-  const [y, m, d] = iso.split("-").map(Number);
-  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-SG", {
-    day: "numeric",
-    month: "short",
-    timeZone: "UTC",
-  });
-};
 
 export async function downloadStatementXlsx({ payee, monthStr, tutorName, statement }) {
   const ExcelJS = (await import("exceljs")).default;
@@ -464,7 +456,7 @@ export async function downloadStatementXlsx({ payee, monthStr, tutorName, statem
     const cols = ws.addRow(colHeads);
     cols.font = { italic: true, color: { argb: "FF555555" } };
     for (const r of b.rows) {
-      const cells = [fmtDate(r.date), r.subject, r.perSession ? "per session" : r.hours, r.rate, r.amount];
+      const cells = [formatDMY(r.date), r.subject, r.perSession ? "per session" : r.hours, r.rate, r.amount];
       if (wide) cells.push(r.placementFee > 0 ? r.placementFee : "", r.counted);
       const row = ws.addRow(cells);
       row.getCell(3).numFmt = "0.0#";
