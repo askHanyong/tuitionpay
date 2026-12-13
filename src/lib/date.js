@@ -29,3 +29,20 @@ export function formatLessonTime(timeStr) {
   hour = hour % 12 || 12;
   return `${hour}:${mStr ?? "00"}${period}`;
 }
+
+// "4 lessons in Nov 2026 (03, 10, 17, 24 Nov)" when every date is in the same month;
+// "4 lessons (28-Oct-2026, 04-Nov-2026, …)" when they span months. The list of dates is left
+// out above `maxList` dates. "" when there are no valid dates.
+export function lessonsPhrase(lessonDates, maxList = 8) {
+  const full = (Array.isArray(lessonDates) ? lessonDates : []).map(formatDMY).filter(Boolean); // "03-Nov-2026"
+  const n = full.length;
+  if (n === 0) return "";
+  const noun = n === 1 ? "lesson" : "lessons";
+  const monthYear = (f) => f.slice(3); // "Nov-2026"
+  if (full.every((f) => monthYear(f) === monthYear(full[0]))) {
+    const [mon, year] = monthYear(full[0]).split("-");
+    const list = n <= maxList ? ` (${full.map((f) => f.slice(0, 2)).join(", ")} ${mon})` : "";
+    return `${n} ${noun} in ${mon} ${year}${list}`;
+  }
+  return `${n} ${noun}${n <= maxList ? ` (${full.join(", ")})` : ""}`;
+}

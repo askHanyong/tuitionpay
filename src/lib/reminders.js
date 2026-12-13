@@ -1,8 +1,9 @@
 // Payment reminders (spec: today-briefing-and-reminders 4.4, 6.2-6.6).
 // Templates, stage logic and the reminder log. Nothing here sends anything:
 // the app only opens WhatsApp with the text filled in.
-import { monthLabel, monthName } from "./monthClose";
+import { monthLabel } from "./monthClose";
 import { formatDMY } from "./displayDate";
+import { lessonsPhrase } from "./date";
 import { sgtDateKey } from "../utils/sgt";
 
 export const STAGES = ["first", "followup", "overdue"];
@@ -75,22 +76,17 @@ export function renderTemplate(template, values) {
 }
 
 // ── {period} (4.4) ───────────────────────────────────────────────────────────
-const MAX_DATES = 8;
 const dayMonth = (d) => formatDMY(d);
-const nLessons = (n) => `${n} ${n === 1 ? "lesson" : "lessons"}`;
-const dateList = (dates) => (dates.length <= MAX_DATES ? ` (${dates.map(dayMonth).join(", ")})` : "");
 
 // One notice: { mode, isManualCloseout, dates[], periodStart, periodEnd }.
-export function buildPeriodPhrase({ mode = "lessons", isManualCloseout = false, dates = [], periodStart, periodEnd }) {
+export function buildPeriodPhrase({ mode = "lessons", isManualCloseout = false, dates = [], periodEnd }) {
   if (dates.length === 0) return `lessons up to ${dayMonth(periodEnd)}`;
-  if (isManualCloseout || mode === "lessons") return `${nLessons(dates.length)}${dateList(dates)}`;
+  if (isManualCloseout || mode === "lessons") return lessonsPhrase(dates);
   if (mode === "per_lesson") {
-    return dates.length === 1 ? `the lesson on ${dayMonth(dates[0])}` : `${nLessons(dates.length)}${dateList(dates)}`;
+    return dates.length === 1 ? `the lesson on ${dayMonth(dates[0])}` : lessonsPhrase(dates);
   }
-  // monthly / custom_date: named after the month of period_start
-  const month = monthName(String(periodStart).slice(0, 7));
-  const inner = dates.length <= MAX_DATES ? `${nLessons(dates.length)}: ${dates.map(dayMonth).join(", ")}` : nLessons(dates.length);
-  return `${month} lessons (${inner})`;
+  // monthly / custom_date: same wording (the month is named in the phrase itself)
+  return lessonsPhrase(dates);
 }
 
 // Several notices: per-lesson notices merge into one phrase, others joined by "; ".
@@ -101,7 +97,7 @@ export function buildCombinedPeriod(notices) {
   const parts = [];
   if (perLesson.length > 0) {
     const dates = perLesson.flatMap((n) => n.dates).sort();
-    parts.push(dates.length === 0 ? `lessons up to ${dayMonth(perLesson[0].periodEnd)}` : `${nLessons(dates.length)}${dateList(dates)}`);
+    parts.push(dates.length === 0 ? `lessons up to ${dayMonth(perLesson[0].periodEnd)}` : lessonsPhrase(dates));
   }
   for (const n of others) parts.push(buildPeriodPhrase(n));
   return parts.join("; ");
