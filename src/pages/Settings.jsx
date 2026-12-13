@@ -11,7 +11,6 @@ import {
   disconnectGoogleCalendar,
   isGoogleConnected,
 } from "../lib/googleCalendar";
-import { formatDate } from "../utils/dateFormat";
 import { formatDMY } from "../lib/displayDate";
 import { formatLessonTime } from "../lib/date";
 import { lessonAmount } from "../lib/paymentMode";
@@ -491,7 +490,7 @@ if (codeErr || !codeRow?.active) {
         return [
           lesson.students?.name ?? "",
           lesson.students?.subject ?? "",
-          formatDate(lesson.lesson_date),
+          formatDMY(lesson.lesson_date),
           lesson.lesson_time ? formatLessonTime(lesson.lesson_time) : "",
           durationHours != null ? durationHours.toFixed(2) : "",
           isPerSession ? "per session" : "hourly",
@@ -539,11 +538,11 @@ if (codeErr || !codeRow?.active) {
 
       const rows = (data ?? []).map((cycle) => [
         cycle.students?.name ?? "",
-        formatDate(cycle.period_start),
-        formatDate(cycle.period_end),
+        formatDMY(cycle.period_start),
+        formatDMY(cycle.period_end),
         formatAmount(cycle.amount_due),
         cycle.status ?? "",
-        cycle.paid_at ? formatDate(cycle.paid_at) : "",
+        cycle.paid_at ? formatDMY(cycle.paid_at) : "",
       ]);
 
       const csv = toCSV(

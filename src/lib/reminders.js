@@ -2,6 +2,7 @@
 // Templates, stage logic and the reminder log. Nothing here sends anything:
 // the app only opens WhatsApp with the text filled in.
 import { monthLabel, monthName } from "./monthClose";
+import { formatDMY } from "./displayDate";
 import { sgtDateKey } from "../utils/sgt";
 
 export const STAGES = ["first", "followup", "overdue"];
@@ -75,8 +76,7 @@ export function renderTemplate(template, values) {
 
 // ── {period} (4.4) ───────────────────────────────────────────────────────────
 const MAX_DATES = 8;
-const dayMonth = (d) =>
-  new Date(`${d}T00:00:00Z`).toLocaleDateString("en-SG", { day: "numeric", month: "short", timeZone: "UTC" });
+const dayMonth = (d) => formatDMY(d);
 const nLessons = (n) => `${n} ${n === 1 ? "lesson" : "lessons"}`;
 const dateList = (dates) => (dates.length <= MAX_DATES ? ` (${dates.map(dayMonth).join(", ")})` : "");
 

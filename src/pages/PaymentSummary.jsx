@@ -2,15 +2,10 @@ import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { supabase } from "../lib/supabase";
 import { formatSGD } from "../lib/paymentNotice";
-import { formatDate } from "../utils/dateFormat";
+import { formatDMY } from "../lib/displayDate";
 
 function formatPeriod(periodStart, periodEnd) {
-  const start = new Date(`${periodStart}T00:00:00`);
-  const startLabel = start.toLocaleDateString("en-SG", {
-    day: "2-digit",
-    month: "short",
-  });
-  return `${startLabel} – ${formatDate(periodEnd)}`;
+  return `${formatDMY(periodStart)} – ${formatDMY(periodEnd)}`;
 }
 
 export default function PaymentSummary() {
@@ -144,7 +139,7 @@ export default function PaymentSummary() {
                             </span>
                           </td>
                           <td className="py-2 text-gray-700">
-                            {cycle.paid_at ? formatDate(cycle.paid_at) : "—"}
+                            {cycle.paid_at ? formatDMY(cycle.paid_at) : "—"}
                           </td>
                         </tr>
                       );

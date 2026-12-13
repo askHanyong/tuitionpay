@@ -1,3 +1,5 @@
+import { formatDMY } from "./displayDate";
+
 export function formatDate(dateStr) {
   if (!dateStr) return "";
   const datePart = dateStr.slice(0, 10);
@@ -14,13 +16,9 @@ export function toDateKey(date) {
   return `${y}-${m}-${d}`;
 }
 
-function formatLessonDateShort(dateStr) {
-  const d = new Date(`${dateStr}T00:00:00`);
-  return d.toLocaleDateString("en-SG", { day: "numeric", month: "short" });
-}
-
+// "13-Dec-2026, 20-Dec-2026"
 export function formatLessonDates(lessonDates) {
-  return lessonDates.map(formatLessonDateShort).join(", ");
+  return (Array.isArray(lessonDates) ? lessonDates : []).map(formatDMY).filter(Boolean).join(", ");
 }
 
 export function formatLessonTime(timeStr) {

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useToast } from "../contexts/ToastContext";
 import { formatSGD } from "../lib/paymentNotice";
-import { formatDate } from "../utils/dateFormat";
+import { formatDMY } from "../lib/displayDate";
 import { buildPaymentSummaryUrl, buildWhatsAppLink, normalizeWhatsAppNumber } from "../lib/whatsapp";
 import {
   AGENCY_TEMPLATES,
@@ -54,7 +54,7 @@ export default function ReminderSheet({ student, cycle, openNotices, tutor, remi
         })),
       ),
       amount: formatSGD(list.reduce((s, n) => s + Number(n.amount_due), 0)),
-      due_date: earliestEnd ? formatDate(earliestEnd) : "",
+      due_date: earliestEnd ? formatDMY(earliestEnd) : "",
       paynow: agencyName ? "" : (tutor?.paynow_number ?? ""),
       link: agencyName ? "" : (buildPaymentSummaryUrl(student.payment_token) ?? ""),
       tutor: tutor?.full_name || "Your tutor",

@@ -18,7 +18,7 @@ test("export model matches the statement (Nov 2026: $3,336)", () => {
   assert.equal(m.summary.map((s) => s.label)[0], "Fees paid to Lumina");
   assert.ok(m.hasPlacement);
   assert.equal(m.carry.length, 2);
-  assert.match(m.carry[0].text, /Avani 7 Nov \$300\.00/);
+  assert.match(m.carry[0].text, /Avani 07-Nov-2026 \$300\.00/);
   const tones = new Set(m.blocks.flatMap((b) => b.rows.map((r) => r.tone)));
   assert.ok(tones.has("unpaid") && tones.has("paid_later"));
 });

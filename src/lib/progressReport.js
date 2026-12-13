@@ -1,6 +1,6 @@
 import { jsPDF } from "jspdf";
 import { formatSGD } from "./paymentNotice";
-import { formatDate, formatDateFull } from "../utils/dateFormat";
+import { formatDMY } from "./displayDate";
 
 // jsPDF's built-in fonts only support WinAnsi encoding, which has no emoji
 // glyphs — render them as mangled bytes instead of failing silently, so
@@ -80,7 +80,7 @@ export function downloadProgressReportPdf({
   doc.setFontSize(10);
   doc.setTextColor(107, 114, 128);
   doc.text(
-    `ChopeAndPay · Generated ${formatDateFull(generatedDate.toISOString())}`,
+    `ChopeAndPay · Generated ${formatDMY(generatedDate.getTime())}`,
     margin,
     y,
   );
@@ -167,7 +167,7 @@ export function downloadProgressReportPdf({
         doc.setFont("helvetica", "normal");
         doc.setTextColor(55, 65, 81);
       }
-      doc.text(formatDate(lesson.lesson_date), colX.date, y);
+      doc.text(formatDMY(lesson.lesson_date), colX.date, y);
       doc.text(
         `${(lesson.duration_minutes / 60).toFixed(2)}h`,
         colX.duration,

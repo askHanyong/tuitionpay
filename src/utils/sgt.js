@@ -18,15 +18,13 @@ export function formatSGTTime(tsStr) {
   return `${h12}:${String(min).padStart(2, "0")} ${ampm}`;
 }
 
+import { formatDMYWeekday } from "../lib/displayDate";
+
 /**
- * "YYYY-MM-DD" → "Mon, 20 Oct 2026"
- * Uses the local Date constructor (no timezone shift) — date-only, no time.
+ * "YYYY-MM-DD" → "Mon, 20-Oct-2026" (empty string for a missing / invalid date).
  */
 export function formatSGTDate(dateStr) {
-  const [y, m, d] = dateStr.split("-").map(Number);
-  return new Date(y, m - 1, d).toLocaleDateString("en-SG", {
-    weekday: "short", day: "numeric", month: "short", year: "numeric",
-  });
+  return formatDMYWeekday(dateStr);
 }
 
 // ── Date / hour in Asia/Singapore (reuses the helper in lib/monthClose) ──────
