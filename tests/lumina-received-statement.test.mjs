@@ -68,7 +68,7 @@ test("REAL DATA, November carry-forward: exactly Avani, Chen Junqi (unpaid) and 
   assert.equal(s.carryForward.unpaidTotal, 1140);
   assert.equal(s.carryForward.paidLaterTotal, 780);
   const tags = s.blocks.find((b) => b.student.name === "Samuel").rows.map((r) => r.tag);
-  assert.ok(tags.every((t) => t === "Paid 3 Dec — next statement"));
+  assert.ok(tags.every((t) => t === "Paid 03-Dec-2026 — next statement"));
   assert.equal(s.blocks.find((b) => b.student.name === "Avani").rows.at(-1).tag, "Not paid — carries forward");
 });
 
@@ -144,7 +144,7 @@ test("Singapore time: paid 1 Dec 01:00 SGT (30 Nov 17:00Z) is a December payment
   const cycles = [paid("ca", "2026-11-30T17:00:00Z"), paid("cb", "2026-11-30T15:59:00Z")];
   const nov = buildReceivedStatement({ payee: LUMINA, students, lessons, cycles, range: NOV });
   assert.equal(nov.feesPaidToPayee, 100);
-  assert.deepEqual(nov.blocks.find((b) => b.student.id === "a").rows[0].tag, "Paid 1 Dec — next statement");
+  assert.deepEqual(nov.blocks.find((b) => b.student.id === "a").rows[0].tag, "Paid 01-Dec-2026 — next statement");
 });
 
 test("A payment marked after its statement went out is picked up next time (paid date <= end of month)", () => {
@@ -195,5 +195,5 @@ test("REAL DATA: a SENT statement stays frozen (frozenLines): later payments and
   assert.equal(frozen.feesPaidToPayee, 4045);
   assert.equal(frozen.lines.length, nov.lines.length);
   const avani = frozen.blocks.find((b) => b.student.name === "Avani").rows.find((x) => x.date === "2026-11-07");
-  assert.equal(avani.tag, "Paid 30 Nov — next statement", "newly paid lesson is shown, not counted");
+  assert.equal(avani.tag, "Paid 30-Nov-2026 — next statement", "newly paid lesson is shown, not counted");
 });

@@ -12,6 +12,7 @@ import {
   isGoogleConnected,
 } from "../lib/googleCalendar";
 import { formatDate } from "../utils/dateFormat";
+import { formatDMY } from "../lib/displayDate";
 import { formatLessonTime } from "../lib/date";
 import { lessonAmount } from "../lib/paymentMode";
 
@@ -693,7 +694,7 @@ if (codeErr || !codeRow?.active) {
         return;
       }
       const endTs = json.currentPeriodEnd;
-      const endDate = endTs ? new Date(endTs * 1000).toLocaleDateString("en-SG", { day: "numeric", month: "long", year: "numeric" }) : "the end of your billing period";
+      const endDate = endTs ? formatDMY(endTs * 1000) : "the end of your billing period";
       setBillingMessage({ type: "success", text: `Subscription cancelled. You'll keep access until ${endDate}.` });
       setConfirmCancel(false);
     } catch {
@@ -1212,7 +1213,7 @@ if (codeErr || !codeRow?.active) {
                         {l.students?.name ?? l.student_name_snapshot ?? "—"}
                       </span>
                       <span className="ml-2 text-xs text-gray-500">
-                        {formatDate(l.lesson_date)} · {l.student_subjects.subject}
+                        {formatDMY(l.lesson_date)} · {l.student_subjects.subject}
                       </span>
                     </div>
                     <span className="flex-none text-xs text-gray-600">
@@ -1248,7 +1249,7 @@ if (codeErr || !codeRow?.active) {
             <>
               <div className="flex flex-wrap items-center gap-2">
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-800">
-                  Cancels {periodEnd ? new Date(periodEnd).toLocaleDateString("en-SG", { day: "numeric", month: "long", year: "numeric" }) : "at period end"}
+                  Cancels {periodEnd ? formatDMY(periodEnd) : "at period end"}
                 </span>
                 <span className="text-sm text-gray-700 capitalize">
                   {subscriptionPlan ?? "—"} plan
@@ -1259,7 +1260,7 @@ if (codeErr || !codeRow?.active) {
                 Your plan will cancel on{" "}
                 <strong>
                   {periodEnd
-                    ? new Date(periodEnd).toLocaleDateString("en-SG", { day: "numeric", month: "long", year: "numeric" })
+                    ? formatDMY(periodEnd)
                     : "the end of your billing period"}
                 </strong>
                 . You'll keep full access until then.
@@ -1291,7 +1292,7 @@ if (codeErr || !codeRow?.active) {
                 </span>
                 {periodEnd && (
                   <span className="text-sm text-gray-500">
-                    · Renews {new Date(periodEnd).toLocaleDateString("en-SG", { day: "numeric", month: "long", year: "numeric" })}
+                    · Renews {formatDMY(periodEnd)}
                     {subscriptionPlan === "monthly" ? " — SGD 9.99 will be charged" : subscriptionPlan === "annual" ? " — SGD 59.99 will be charged" : ""}
                   </span>
                 )}
@@ -1335,7 +1336,7 @@ if (codeErr || !codeRow?.active) {
                   <p className="text-sm text-red-800 font-medium">
                     Are you sure you want to cancel?{" "}
                     {periodEnd
-                      ? `You'll keep access until ${new Date(periodEnd).toLocaleDateString("en-SG", { day: "numeric", month: "long", year: "numeric" })}.`
+                      ? `You'll keep access until ${formatDMY(periodEnd)}.`
                       : "You'll keep access until the end of your billing period."}
                   </p>
                   <div className="flex gap-2">
@@ -1441,8 +1442,8 @@ if (codeErr || !codeRow?.active) {
             {invoices.map((inv) => {
               const amount = `SGD ${(inv.amount_paid / 100).toFixed(2)}`;
               const date = inv.period_start
-                ? new Date(inv.period_start).toLocaleDateString("en-SG", { day: "numeric", month: "short", year: "numeric" })
-                : new Date(inv.created_at).toLocaleDateString("en-SG", { day: "numeric", month: "short", year: "numeric" });
+                ? formatDMY(inv.period_start)
+                : formatDMY(inv.created_at);
               const link = inv.hosted_invoice_url ?? inv.invoice_pdf ?? null;
               return (
                 <li key={inv.id} className="flex items-center justify-between gap-4 py-3">

@@ -7,7 +7,6 @@ import { useAuth } from "../contexts/AuthContext";
 import { formatSGD } from "../lib/paymentNotice";
 import { formatLessonTime, toDateKey } from "../lib/date";
 import {
-  formatDate,
   formatDateFull,
   formatMonth,
   formatRelative,
@@ -52,6 +51,7 @@ import MessagePreviewModal from "../components/MessagePreviewModal";
 import PendingBreakdownModal from "../components/PendingBreakdownModal";
 import PracticeBadge from "../components/PracticeBadge";
 import { excludePractice, isPractice } from "../lib/practice";
+import { formatDMY } from "../lib/displayDate";
 
 const todayKey = () => toDateKey(new Date());
 
@@ -1631,7 +1631,7 @@ export default function Dashboard() {
                         {isPracticeLesson(l) && <PracticeBadge className="ml-2" />}
                       </p>
                       <p className="text-xs text-gray-500">
-                        {formatDate(l.lesson_date)}
+                        {formatDMY(l.lesson_date)}
                         {l.lesson_time && ` · ${formatLessonTime(l.lesson_time)}`}
                       </p>
                     </div>
@@ -1828,7 +1828,7 @@ export default function Dashboard() {
                       </span>
                       <span className="text-xs text-amber-800">
                         {l.subject ?? l.students?.subject ?? "—"} ·{" "}
-                        {formatDate(l.lesson_date)}
+                        {formatDMY(l.lesson_date)}
                         {l.lesson_time &&
                           ` · ${formatLessonTime(l.lesson_time)}`}
                       </span>
@@ -2010,7 +2010,7 @@ export default function Dashboard() {
                       <p className="mt-0.5 text-xs text-gray-500">
                         {item.count}{" "}
                         {item.count === 1 ? "lesson" : "lessons"} unbilled ·
-                        last lesson {formatDate(item.lastLesson)}
+                        last lesson {formatDMY(item.lastLesson)}
                       </p>
                     </div>
                     <div className="flex flex-wrap gap-2">

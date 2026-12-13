@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { formatLessonTime } from "../lib/date";
-import { formatDate } from "../utils/dateFormat";
 import { buildGoogleMapsUrl } from "../lib/maps";
 import { formatSGD } from "../lib/paymentNotice";
 import { lessonAmount } from "../lib/paymentMode";
@@ -10,6 +9,7 @@ import PracticeBadge from "./PracticeBadge";
 import SettledNoticeWarning from "./SettledNoticeWarning";
 import { useAuth } from "../contexts/AuthContext";
 import { useSettledNoticeWarning } from "../hooks/useSettledNoticeWarning";
+import { formatDMY } from "../lib/displayDate";
 
 export default function LessonDetailModal({
   lesson,
@@ -82,7 +82,7 @@ export default function LessonDetailModal({
 
         <div className="mt-4 space-y-1 text-sm text-gray-700">
           <p>
-            {formatDate(lesson.lesson_date)}
+            {formatDMY(lesson.lesson_date)}
             {lesson.lesson_time && ` · ${formatLessonTime(lesson.lesson_time)}`}
             {lesson.duration_minutes != null &&
               ` · ${(lesson.duration_minutes / 60).toFixed(2)}h`}

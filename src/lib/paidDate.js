@@ -3,6 +3,7 @@
 // slip into a neighbouring month through a timezone shift. Today keeps the real
 // time of the click.
 import { sgtDateKey } from "../utils/sgt";
+import { formatDMY } from "./displayDate";
 
 export const todaySgt = () => sgtDateKey(new Date());
 
@@ -20,6 +21,5 @@ export const isValidPaidDay = (dayKey) => /^\d{4}-\d{2}-\d{2}$/.test(dayKey ?? "
 
 // "25 Nov" for the closed-month message.
 export function paidDateLabel(dayKey) {
-  const [y, m, d] = String(dayKey).split("-").map(Number);
-  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-SG", { day: "numeric", month: "short", timeZone: "UTC" });
+  return formatDMY(dayKey);
 }

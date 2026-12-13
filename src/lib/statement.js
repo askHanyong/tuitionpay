@@ -4,6 +4,7 @@
 // that share. If the tutor collected it, the tutor owes the agency the rest.
 
 import { lessonAmount } from "./paymentMode";
+import { formatDMY } from "./displayDate";
 import { lessonOrder } from "./collectedBreakdown";
 
 // "SSEC" -> "Paid directly by SSEC"; text that already starts with "Paid" is kept as typed.
@@ -295,7 +296,7 @@ export function buildReceivedStatement({
           row.countedKind = kind;
         } else if (status === "paid_later" || status === "paid") {
           row.status = "paid_later";
-          row.tag = `Paid ${fmtDate(paidOn)} — next statement`;
+          row.tag = `Paid ${formatDMY(paidOn)} — next statement`;
           carry.paidLater.push({ student: student.name, studentId: student.id, date: l.lesson_date, amount: fromC(countedC), paidOn });
         } else if (status === "written_off") {
           row.status = "written_off";

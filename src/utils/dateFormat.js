@@ -1,3 +1,5 @@
+import { formatDMY } from "../lib/displayDate";
+
 function toDate(value) {
   if (value instanceof Date) return value;
   if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
@@ -59,7 +61,7 @@ function formatTime(d) {
 }
 
 export function formatDateTime(date, time) {
-  const formattedDate = formatDate(date);
+  const formattedDate = formatDMY(date);
   if (!time) return formattedDate;
   const d = new Date(`2000-01-01T${time.slice(0, 5)}:00`);
   return `${formattedDate} · ${formatTime(d)}`;
@@ -92,12 +94,6 @@ export function formatRelative(date, { includeTime = true } = {}) {
   if (dayDiff === 1) return `Yesterday${suffix}`;
   if (dayDiff > 1 && dayDiff < 7)
     return `Last ${DAY_NAMES[d.getDay()]}${suffix}`;
-  if (d.getFullYear() === now.getFullYear()) {
-    const short = d.toLocaleDateString("en-SG", {
-      day: "2-digit",
-      month: "short",
-    });
-    return `${short}${suffix}`;
-  }
-  return formatDate(d);
+  // Older than a week: the standard date (DD-MMM-YYYY), with the time when asked for.
+  return `${formatDMY(d)}${suffix}`;
 }

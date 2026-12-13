@@ -10,7 +10,6 @@ import AppShell from "../components/AppShell";
 import { confirmClosedMonthChange, latestUnbilledLessonDate, studentOwedDates } from "../lib/closedMonths";
 import { closeoffRpc, prepareCloseoff } from "../lib/closeoff";
 import ScheduleLessonsModal from "../components/ScheduleLessonsModal";
-import { formatDate } from "../utils/dateFormat";
 import { formatSGD } from "../lib/paymentNotice";
 import { LEVEL_OPTIONS } from "../lib/levels";
 import {
@@ -26,6 +25,7 @@ import PracticeBadge from "../components/PracticeBadge";
 import SchoolExamLine from "../components/SchoolExamLine";
 import { examCountdown, examDateToMonthInput, examMonthToDate } from "../lib/examMonth";
 import PracticeToggle from "../components/PracticeToggle";
+import { formatDMY } from "../lib/displayDate";
 
 const emptySubjectRow = () => ({
   id: null,
@@ -2103,7 +2103,7 @@ function StudentLessonsPanel({ loading, lessons }) {
           <ul className="space-y-1">
             {upcoming.map((l) => (
               <li key={l.id} className="text-sm text-gray-700">
-                {formatDate(l.lesson_date)} ·{" "}
+                {formatDMY(l.lesson_date)} ·{" "}
                 {(l.duration_minutes / 60).toFixed(2)}h
               </li>
             ))}
@@ -2120,7 +2120,7 @@ function StudentLessonsPanel({ loading, lessons }) {
           <ul className="space-y-1">
             {past.map((l) => (
               <li key={l.id} className="text-sm text-gray-700">
-                {formatDate(l.lesson_date)} ·{" "}
+                {formatDMY(l.lesson_date)} ·{" "}
                 {(l.duration_minutes / 60).toFixed(2)}h
                 {l.payment_cycle_id ? " · Billed" : ""}
               </li>

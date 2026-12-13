@@ -1,11 +1,11 @@
 import { formatSGD } from "./paymentNotice";
 import {
-  formatDate,
   formatMonthName,
   formatDayMonth,
 } from "../utils/dateFormat";
 import { ordinal, lessonAmount as amountForLesson } from "./paymentMode";
 import { sgtDateKey } from "../utils/sgt";
+import { formatDMY } from "./displayDate";
 
 const TIER_RANK = { red: 0, amber: 1, blue: 2, grey: 2, green: 3 };
 
@@ -90,7 +90,7 @@ export function cycleOverdueInfo(cycle, student, todaySgtStr) {
     reason = `${formatMonthName(cycle.period_start)} unpaid`;
   } else if (mode === "custom_date") {
     due = customDueKey(end, student?.payment_custom_day ?? 1);
-    reason = `payment due ${formatDate(due)} unpaid`;
+    reason = `payment due ${formatDMY(due)} unpaid`;
   } else if (mode === "per_lesson") {
     reason = `lesson on ${formatDayMonth(end)} unpaid`;
   } else {
@@ -295,7 +295,7 @@ export function computeStudentPaymentStatus(student, ctx) {
         return {
           tier: "red",
           amountDue,
-          label: `🔴 Payment overdue since ${formatDate(overdueCycle.period_end)} — ${formatSGD(amountDue)}`,
+          label: `🔴 Payment overdue since ${formatDMY(overdueCycle.period_end)} — ${formatSGD(amountDue)}`,
           showProgressBar: false,
           progressFraction: null,
           collectCycle: pending[0],
@@ -304,7 +304,7 @@ export function computeStudentPaymentStatus(student, ctx) {
       return {
         tier: "amber",
         amountDue,
-        label: `⚠️ Payment due ${formatDate(pending[0].period_end)} — ${formatSGD(amountDue)}`,
+        label: `⚠️ Payment due ${formatDMY(pending[0].period_end)} — ${formatSGD(amountDue)}`,
         showProgressBar: false,
         progressFraction: null,
         collectCycle: pending[0],
@@ -337,7 +337,7 @@ export function computeStudentPaymentStatus(student, ctx) {
       return {
         tier: "green",
         amountDue: 0,
-        label: `✅ Paid on ${formatDate(recentPaid.paid_at ?? recentPaid.period_end)}`,
+        label: `✅ Paid on ${formatDMY(recentPaid.paid_at ?? recentPaid.period_end)}`,
         showProgressBar: false,
         progressFraction: null,
         collectCycle: null,
@@ -403,7 +403,7 @@ export function computeStudentPaymentStatus(student, ctx) {
         completedCount: cycleCount,
         scheduledCount: 0,
         nextPaymentInfo: {
-          text: `💰 Payment overdue — ${formatSGD(amountDue)} · ${ordinal(cycleCount)} lesson was on ${formatDate(completedDate)}`,
+          text: `💰 Payment overdue — ${formatSGD(amountDue)} · ${ordinal(cycleCount)} lesson was on ${formatDMY(completedDate)}`,
           tone: "red",
         },
       };
@@ -420,7 +420,7 @@ export function computeStudentPaymentStatus(student, ctx) {
       completedCount: cycleCount,
       scheduledCount: 0,
       nextPaymentInfo: {
-        text: `💰 Payment due — ${formatSGD(amountDue)} · ${ordinal(cycleCount)} lesson was on ${formatDate(completedDate)}`,
+        text: `💰 Payment due — ${formatSGD(amountDue)} · ${ordinal(cycleCount)} lesson was on ${formatDMY(completedDate)}`,
         tone: "amber",
       },
     };
@@ -428,7 +428,7 @@ export function computeStudentPaymentStatus(student, ctx) {
 
   const nextPaymentInfo = fourthLessonDate
     ? {
-        text: `📅 Next payment due after lesson on ${formatDate(fourthLessonDate)}`,
+        text: `📅 Next payment due after lesson on ${formatDMY(fourthLessonDate)}`,
         tone: "blue",
       }
     : scheduledCount === 0

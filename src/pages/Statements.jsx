@@ -7,6 +7,7 @@ import AppShell from "../components/AppShell";
 import SettlementBoard from "../components/SettlementBoard";
 import { formatSGD } from "../lib/paymentNotice";
 import { excludePractice } from "../lib/practice";
+import { formatDMY } from "../lib/displayDate";
 import ReceivedStatement from "../components/ReceivedStatement";
 import { downloadReceivedPdf, downloadReceivedXlsx } from "../lib/receivedExport";
 import { useConfirmDialog } from "../hooks/useConfirmDialog";
@@ -23,14 +24,6 @@ import {
 const inputClass =
   "w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-[#5ecfaa] focus:outline-none focus:ring-1 focus:ring-[#5ecfaa]";
 
-function fmtDay(iso) {
-  const [y, m, d] = iso.split("-").map(Number);
-  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-SG", {
-    day: "numeric",
-    month: "short",
-    timeZone: "UTC",
-  });
-}
 
 export default function Statements() {
   const { user } = useAuth();
@@ -628,7 +621,7 @@ export default function Statements() {
           <span className="text-sm text-green-700">
             ✅ Reimbursed{" "}
             {record.reimbursed_at &&
-              new Date(record.reimbursed_at).toLocaleDateString("en-SG", { day: "numeric", month: "short" })}
+              formatDMY(record.reimbursed_at)}
           </span>
           <button onClick={() => setReimbursed(record, false)} className="text-xs text-gray-500 underline">
             Undo
@@ -638,7 +631,7 @@ export default function Statements() {
       </div>
       {record && (
         <p className="text-xs text-gray-500">
-          Sent {new Date(record.sent_at).toLocaleDateString("en-SG", { day: "numeric", month: "short" })} at {Number(record.share_percent)}% share.
+          Sent {formatDMY(record.sent_at)} at {Number(record.share_percent)}% share.
         </p>
       )}
     </>
@@ -789,7 +782,7 @@ export default function Statements() {
               <li key={p.id} className="flex items-center justify-between gap-2 py-2">
                 <span className={`text-sm ${p.archived ? "text-gray-400" : "text-gray-900"}`}>
                   {p.name} · {Number(p.share_percent)}%
-                  {p.statement_basis === "received" ? ` · money received from ${fmtDay(p.received_basis_start)}` : ""}
+                  {p.statement_basis === "received" ? ` · money received from ${formatDMY(p.received_basis_start)}` : ""}
                   {p.archived ? " (archived)" : ""}
                 </span>
                 <span className="flex gap-3 text-xs">
@@ -817,7 +810,7 @@ export default function Statements() {
                 <span>
                   {payees.find((p) => p.id === u.payee_id)?.name ?? "Payee"} ·{" "}
                   {monthLabelFromStr(u.month.slice(0, 7))} · sent{" "}
-                  {new Date(u.sent_at).toLocaleDateString("en-SG", { day: "numeric", month: "short" })}
+                  {formatDMY(u.sent_at)}
                 </span>
                 <span className="flex items-center gap-3">
                   <span className="font-medium">{formatSGD(u.claimed_total)}</span>
@@ -919,7 +912,7 @@ export default function Statements() {
                           {b.rows.map((r) => (
                             <tr key={r.id} className="border-t border-gray-100">
                               <td className="px-3 py-1.5">
-                                {fmtDay(r.date)}
+                                {formatDMY(r.date)}
                                 {r.paid === true && <span className="ml-2 text-xs text-green-700" title="Student has paid">✅ paid</span>}
                                 {r.paid === false && <span className="ml-2 text-xs text-amber-700" title="Student has not paid yet">⏳ unpaid</span>}
                                 {r.writtenOff && <span className="ml-2 text-xs text-gray-500" title="You wrote this notice off, so it is not owed">Written off</span>}
