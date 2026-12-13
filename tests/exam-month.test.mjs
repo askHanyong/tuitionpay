@@ -30,3 +30,25 @@ test("line leaves out empty fields", () => {
   assert.equal(schoolExamLine({ school: " ", final_exam_month: "2027-11-01" }), "Final exam Nov 2027");
   assert.equal(schoolExamLine({ school: null, final_exam_month: null }), "");
 });
+
+// ── Empty / invalid input must never throw (the Students page crashed on this) ──
+const EMPTY = [null, undefined, "", "   ", "2027-", "-11", "2027-13", "2027-00", "abc", 0, {}];
+test("empty and half-filled values do not throw and mean 'no date'", () => {
+  for (const v of EMPTY) {
+    assert.doesNotThrow(() => examMonthToDate(v));
+    assert.equal(examMonthToDate(v), null, `picker ${JSON.stringify(v)}`);
+    assert.equal(examDateToMonthInput(v), "");
+    assert.equal(formatExamMonth(v), "");
+    assert.equal(examCountdown(v), null); // no todayKey given: default path
+    assert.equal(examCountdown(v, "2026-12-13"), null);
+    assert.equal(schoolExamLine({ school: null, final_exam_month: v }), "");
+  }
+});
+test("countdown with a real date and no todayKey uses Singapore today without throwing", () => {
+  assert.doesNotThrow(() => examCountdown("2099-01-01"));
+  assert.match(examCountdown("2099-01-01"), /months to exam/);
+});
+test("schoolExamLine tolerates a missing student", () => {
+  assert.equal(schoolExamLine(undefined), "");
+  assert.equal(schoolExamLine(null), "");
+});
