@@ -20,6 +20,7 @@ import { paidAtFromDay, paidDateLabel } from "../lib/paidDate";
 import { useTerms } from "../contexts/TerminologyContext";
 import LessonDetailModal from "../components/LessonDetailModal";
 import PracticeBadge from "../components/PracticeBadge";
+import ScheduleLessonsModal from "../components/ScheduleLessonsModal";
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
@@ -96,6 +97,18 @@ export default function Calendar() {
   const [deleting, setDeleting] = useState(false);
   const deleteWarning = useSettledNoticeWarning(user?.id, deleteTarget ? [deleteTarget.id] : [], Boolean(deleteTarget));
   const [practitionerCompanies, setPractitionerCompanies] = useState([]);
+  const [scheduleStudents, setScheduleStudents] = useState(null); // list shown in the picker; null = closed
+  const openSchedule = async () => {
+    const { data, error } = await supabase
+      .from("students")
+      .select("*")
+      .eq("tutor_id", user.id)
+      .is("deleted_at", null)
+      .eq("archived", false)
+      .order("name");
+    if (error) return showToast(error.message, "error");
+    setScheduleStudents(data ?? []);
+  };
   const isPractitioner = user?.user_metadata?.user_type === "practitioner";
 
   const reloadLessons = async () => {
@@ -403,6 +416,12 @@ export default function Calendar() {
             </h2>
             <div className="flex items-center gap-2">
               <button
+                onClick={openSchedule}
+                className="min-h-11 rounded-md bg-[#1b2d4f] px-3 text-sm font-medium text-white hover:bg-[#15243f]"
+              >
+                Schedule {terms.lessons.toLowerCase()}
+              </button>
+              <button
                 onClick={() => goToMonth(-1)}
                 aria-label="Previous month"
                 className="min-h-11 rounded-md border border-gray-300 px-2.5 text-sm text-gray-600 hover:bg-gray-100"
@@ -592,6 +611,14 @@ export default function Calendar() {
           )}
         </section>
       </div>
+
+      {scheduleStudents && (
+        <ScheduleLessonsModal
+          students={scheduleStudents}
+          onClose={() => setScheduleStudents(null)}
+          onScheduled={reloadLessons}
+        />
+      )}
 
       {detailLesson && (
         <LessonDetailModal
