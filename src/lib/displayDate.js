@@ -62,3 +62,11 @@ export function formatDMYWeekday(value) {
   const wd = WEEKDAYS[new Date(Date.UTC(p.y, p.m - 1, p.d)).getUTCDay()];
   return `${wd}, ${pad(p.d)}-${MONTHS[p.m - 1]}-${p.y}`;
 }
+
+// For search boxes: lower-case and treat spaces and dashes alike, so "13 dec", "13-dec" and
+// "13 Dec 2026" all match "13-Dec-2026". Never throws.
+export const normalizeSearch = (text) =>
+  String(text ?? "")
+    .toLowerCase()
+    .replace(/[\s-]+/g, " ")
+    .trim();

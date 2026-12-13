@@ -35,3 +35,16 @@ test("empty, null, undefined and invalid values return '' and never throw", () =
   }
   assert.equal(formatDMY(), "");
 });
+
+import { normalizeSearch } from "../src/lib/displayDate.js";
+test("search treats spaces and dashes alike", () => {
+  const label = normalizeSearch(formatDMY("2026-12-13")); // "13 dec 2026"
+  for (const q of ["13 dec", "13-dec", "13 Dec 2026", "13-Dec-2026", "  13  dec  ", "dec-2026", "2026"]) {
+    assert.ok(label.includes(normalizeSearch(q)), q);
+  }
+  assert.ok(!label.includes(normalizeSearch("14 dec")));
+  assert.ok(normalizeSearch("2026-12-13").includes(normalizeSearch("2026-12")));
+  assert.equal(normalizeSearch("Chen-Jun  Qi"), "chen jun qi");
+  for (const v of [null, undefined, "", {}, 5]) assert.doesNotThrow(() => normalizeSearch(v));
+  assert.equal(normalizeSearch(null), "");
+});
